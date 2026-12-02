@@ -15,6 +15,7 @@
     "test_stop_cancels_read_without_starting_transaction": "停止时取消读取且不开始新事务"
   },
   "CollectorTests": {
+    "test_sync_migrates_and_loads_rules_from_configured_storage": "采集器迁移并使用指定存储目录中的设备规则",
     "test_crash_recovery_exactly_once_and_history_queries": "崩溃恢复不重复计数且历史查询正常",
     "test_failed_sampling_still_flushes_and_write_lock_recovers": "采样失败后仍刷新数据并恢复写入锁"
   },
@@ -113,7 +114,16 @@
     "test_unicode_crud_revision_and_permissions": "Unicode 名称增删改查, 修订号和文件权限正确",
     "test_failed_atomic_write_preserves_original": "原子写入失败时保留原文件",
     "test_bad_json_is_never_overwritten": "不覆盖无效的 JSON 文件",
-    "test_existing_destination_wins_on_move": "迁移时优先使用已存在的目标文件"
+    "test_existing_destination_wins_on_move": "迁移时优先使用已存在的目标文件",
+    "test_rule_ids_survive_upgrade_reorder_edit_and_storage_move": "规则升级, 调序, 编辑和存储目录迁移均保留原 ID"
+  },
+  "RuleAccountTests": {
+    "test_ip_owner_survives_mac_rotation_restart_rename_and_delete": "IP 规则在 MAC 变化和重启后连续记账, 改名和删除保留历史",
+    "test_mac_owner_adopts_saved_pending_and_cutover_bytes_once": "MAC 规则接续已保存, 待写入和切换时的流量且不重复累计",
+    "test_changing_mac_keeps_both_histories_without_doubling_coverage": "规则更换 MAC 后保留流量, 并扣除两个计数器的重叠采样时长",
+    "test_v3_readonly_history_and_atomic_adoption_retry": "只读查询兼容旧库, 历史归属迁移失败可原子重试",
+    "test_bindings_match_by_specificity_interface_and_configuration_order": "多接口和双栈地址按匹配优先级归属, 冲突地址保持未归属",
+    "test_local_logical_account_retains_physical_router_identity": "本机使用规则 ID 记账后仍可恢复原物理身份"
   },
   "DiscoveryTests": {
     "test_leases_validate_expiration_addresses_and_identity": "校验租约过期时间, 地址与身份",
@@ -210,7 +220,7 @@
     "test_missing_runtime_is_available_as_state_without_fabricated_counts": "运行数据缺失时返回明确状态且不伪造计数",
     "test_live_runtime_keeps_uint64_strings_and_reports_saved_devices": "运行状态保留 64 位整数字符串并报告已保存设备",
     "test_json_name_rpc_crud_conflict_and_malformed_file": "名称 RPC 正确处理增删改查, 冲突和损坏文件",
-    "test_names_from_json_are_display_only_and_invalid_rules_are_isolated": "JSON 名称只用于显示且无效规则被隔离",
+    "test_legacy_rules_label_mac_history_until_migration": "迁移前按旧规则显示 MAC 历史名称并隔离无效规则",
     "test_bad_runtime_still_returns_configuration": "运行数据无效时仍返回配置",
     "test_history_absence_does_not_create_database": "历史数据缺失时不创建数据库",
     "test_history_formats_saved_timezone_and_preserves_quality": "历史按保存的时区格式化且保留质量信息",
@@ -228,6 +238,9 @@
     "test_rows_added_removed_and_service_recovery": "设备行增删与服务恢复正确",
     "test_device_list_follows_router_month_even_when_devices_are_offline": "按路由器月份筛选设备, 本月有流量的离线设备仍可见",
     "test_footer_uses_package_version_and_project_link": "页脚显示软件包版本和正确的项目链接"
+  },
+  "RuleDeviceTests": {
+    "test_overview_editor_and_history_use_the_same_rule_id": "设备换 MAC 后概览, 离线编辑和历史曲线使用同一规则 ID"
   },
   "TooltipTests": {
     "test_unattributed_bubble_tracks_only_horizontal_movement": "未归属流量提示框仅跟随鼠标水平移动",

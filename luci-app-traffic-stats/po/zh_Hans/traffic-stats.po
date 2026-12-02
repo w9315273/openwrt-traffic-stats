@@ -35,8 +35,8 @@ msgid "%s: %s"
 msgstr "%s: %s"
 
 #: htdocs/luci-static/resources/view/traffic-stats/settings.js:137
-msgid "Absolute path on persistent storage: traffic.db stores usage, devices stores device names. Mount external storage first."
-msgstr "持久存储的绝对路径: traffic.db 保存用量, devices 保存设备名称. 外部存储须先挂载."
+msgid "Use an absolute path for traffic.db and devices.json. Mount external storage first."
+msgstr "填写存放 traffic.db 和 devices.json 的绝对路径. 外部存储须先挂载."
 
 #: htdocs/luci-static/resources/view/traffic-stats/settings.js:42
 msgid "Advanced settings"
@@ -294,9 +294,13 @@ msgstr "单位: 月, 0 为无限保存, 1-120 包含当月. 到期删除整月�
 msgid "Name rule"
 msgstr "命名规则"
 
-#: htdocs/luci-static/resources/traffic-stats.js:223
-msgid "Names are display labels only. Deleting a rule restores another matching rule or the hostname."
-msgstr "名称仅用于显示; 删除后使用其他规则或主机名."
+#: htdocs/luci-static/resources/traffic-stats.js:216
+msgid "Matching traffic is counted together. Renaming a rule keeps its history."
+msgstr "命中同一规则的流量一起统计. 改名保留历史记录."
+
+#: htdocs/luci-static/resources/traffic-stats.js:115
+msgid "Saved device"
+msgstr "历史设备"
 
 #: htdocs/luci-static/resources/traffic-stats.js:136
 msgid "New rule"

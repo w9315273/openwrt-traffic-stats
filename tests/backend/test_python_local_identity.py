@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
 from traffic_stats.discovery import Inventory
-from traffic_stats.store import Store, StoreError
+from traffic_stats.store import SCHEMA_VERSION, Store, StoreError
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL = {'id': '00d0b402120b', 'mac': '00:d0:b4:02:12:0b', 'hostname': 'OpenWrt', 'local': True}
@@ -35,13 +35,13 @@ class LocalIdentityTests(unittest.TestCase):
         self.store.flush(1000, False)
         self.assertEqual(self.store.load_local_device(), LOCAL)
         client = self.store.db.execute('SELECT * FROM main.devices WHERE id=?', (CLIENT['id'],)).fetchone()
-        self.assertEqual(client, (CLIENT['id'], CLIENT['mac'], CLIENT['hostname'], 1793836800000))
+        self.assertEqual(client, (CLIENT['id'], CLIENT['mac'], CLIENT['hostname'], 1793836800000, ''))
         self.store.flush(2000, False)
         self.assertEqual(self.store.last_commit_ms, 1000)
         self.store.close()
         self.store = Store(self.path, '3mo')
         self.assertEqual(self.store.load_local_device(), LOCAL)
-        self.assertEqual(self.store.db.execute('PRAGMA user_version').fetchone()[0], 3)
+        self.assertEqual(self.store.db.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
         self.store.stage(batch(CLIENT))
         self.store.flush(3000, False)
         self.assertEqual(self.store.load_local_device(), LOCAL)

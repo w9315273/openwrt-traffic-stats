@@ -10,7 +10,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
 import test_python_accounting as accounting
 from test_python_accounting import checkpoint, utc, WALL
-from traffic_stats.store import Store, query
+from traffic_stats.store import SCHEMA_VERSION, Store, query
 from traffic_stats.rpc import add_timeline
 
 
@@ -72,6 +72,7 @@ class DetailTests(unittest.TestCase):
             store.stage(batch); store.flush(WALL + 6000, True); store.close()
             with closing(sqlite3.connect(path)) as db:
                 db.execute('DROP TABLE usage_30min')
+                db.execute('ALTER TABLE devices DROP COLUMN label')
                 db.execute('CREATE TABLE usage_hourly(counter TEXT)')
                 db.execute('PRAGMA user_version=1')
                 tables = ['usage_daily', 'checkpoints', 'metadata', 'events', 'devices']
@@ -79,9 +80,10 @@ class DetailTests(unittest.TestCase):
             self.assertEqual(query(path, '30min', '2026-11-05', '2026-11-05')['rows'], [])
             store = Store(path, '3mo')
             try:
-                self.assertEqual(store.db.execute('PRAGMA user_version').fetchone()[0], 3)
+                self.assertEqual(store.db.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
                 for name in tables:
-                    self.assertEqual(before[name], store.db.execute('SELECT * FROM ' + name).fetchall())
+                    fields = 'id,mac,hostname,last_seen_ms' if name == 'devices' else '*'
+                    self.assertEqual(before[name], store.db.execute(f'SELECT {fields} FROM {name}').fetchall())
                 self.assertEqual(query(path, '30min', '2026-11-05', '2026-11-05')['rows'], [])
             finally:
                 store.close()

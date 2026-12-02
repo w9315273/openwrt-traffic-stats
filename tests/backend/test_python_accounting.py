@@ -15,7 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
 from traffic_stats.sample import (build_sample, CLOCK, GAP, RECOVERY, TIMEZONE, UNCERTAIN)
-from traffic_stats.store import Store, StoreError, query, devices
+from traffic_stats.store import SCHEMA_VERSION, Store, StoreError, query, devices
 
 BOOT = '11111111-1111-1111-1111-111111111111'
 GENERATION = '22222222-2222-2222-2222-222222222222'
@@ -343,6 +343,7 @@ class StoreTests(unittest.TestCase):
         self.flush()
         # 固定旧版表结构即可验证迁移, 无需携带已停用的 C 参考程序.
         self.store.db.execute('DROP TABLE usage_30min')
+        self.store.db.execute('ALTER TABLE devices DROP COLUMN label')
         self.store.db.execute('CREATE TABLE usage_hourly ('
                               'counter TEXT NOT NULL, hour_start INTEGER NOT NULL, '
                               'day TEXT NOT NULL, timezone TEXT NOT NULL, '
@@ -358,7 +359,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(cp['bytes'], 1100)
         self.assertEqual(cp['generation'], GENERATION)
         self.assertEqual(self.total(), 100)
-        self.assertEqual(self.store.db.execute('PRAGMA user_version').fetchone()[0], 3)
+        self.assertEqual(self.store.db.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
         self.stage(checkpoint(1107, 2), usage(7))
         self.flush()
         for resolution in ('day', 'month'):

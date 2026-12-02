@@ -8,6 +8,7 @@ import re
 import socket
 
 from . import proxy
+from .accounts import device_counter_id, valid_id
 
 
 TABLE = "traffic_stats"
@@ -31,10 +32,6 @@ class NftState:
     signature: str = ""
 
 
-def valid_id(value):
-    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{12}", value) is not None
-
-
 def valid_generation(value):
     return isinstance(value, str) and re.fullmatch(
         r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", value) is not None
@@ -42,11 +39,6 @@ def valid_generation(value):
 
 def valid_interface(value):
     return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", value) is not None
-
-
-def device_counter_id(name):
-    match = re.fullmatch(r"d_([0-9a-f]{12})_(up|down)", name) if isinstance(name, str) else None
-    return match.groups() if match else None
 
 
 def _invalid(message="Incompatible nftables statistics table"):
@@ -301,8 +293,12 @@ def _device_json(state, inventory, identity):
     bindings = [binding for binding in inventory.bindings.values()
                 if not binding.get("conflict") and binding.get("device_id") == identity] if inventory is not None else []
     addresses = [binding["address"] for binding in bindings]
-    return {"id": identity, "mac": ":".join(identity[i:i + 2] for i in range(0, 12, 2)),
+    mac = device.get('mac', '') if device else ''
+    if not mac and len(identity) == 12:
+        mac = ':'.join(re.findall('..', identity))
+    return {"id": identity, "mac": mac,
             "hostname": device["hostname"] if device else "",
+            **({'label': device['label']} if device and device.get('label') else {}),
             **({'local': True} if device and device.get('local') else {}),
             "discovered": device is not None if inventory is not None else None,
             "interfaces": sorted({binding["interface"] for binding in bindings if binding.get("interface")}),

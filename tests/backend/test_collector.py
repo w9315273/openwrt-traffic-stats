@@ -143,6 +143,22 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_sync_migrates_and_loads_rules_from_configured_storage(self):
+        directory = self.root / 'external'
+        (self.root / 'devices.json').write_text(json.dumps([dict(name='Container', ip='172.18.1.2')]))
+        neighbors = self.root / 'neighbors'
+        neighbors.write_text('172.18.1.2 dev lan lladdr 02:00:00:00:00:02 REACHABLE\n')
+        args = ('sync', '--lan', 'lan', '--wan', 'wan', '--leases', '/dev/null', '--neighbors', neighbors,
+                '--lock', self.root / 'lock', '--database', self.database, '--storage-dir', directory)
+        result = self.cli(*args)
+        identity = json.loads((directory / 'devices.json').read_text())[0]['id']
+        self.assertRegex(identity, r'^[0-9a-f]{32}$')
+        self.assertEqual(result['storage']['database'], str(directory / 'traffic.db'))
+        self.assertEqual(result['devices'][0]['id'], identity)
+        neighbors.write_text('172.18.1.2 dev lan lladdr 02:00:00:00:00:03 REACHABLE\n')
+        device, = self.cli(*args)['devices']
+        self.assertEqual((device['id'], device['mac'], device['label']), (identity, '02:00:00:00:00:03', 'Container'))
+
     def test_crash_recovery_exactly_once_and_history_queries(self):
         self.start()
         self.assertEqual(self.durable_checkpoint(), 1000)

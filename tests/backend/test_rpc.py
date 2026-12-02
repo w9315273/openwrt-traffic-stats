@@ -159,7 +159,7 @@ class RpcTests(unittest.TestCase):
         self.assertEqual(self.call('name_save', request)['error'], 'name_save_failed')
         self.assertEqual((self.root / 'devices.json').read_text(), '[broken')
 
-    def test_names_from_json_are_display_only_and_invalid_rules_are_isolated(self):
+    def test_legacy_rules_label_mac_history_until_migration(self):
         self.create_history()
         (self.root / 'devices.json').write_text(json.dumps([
             {'mac':'02:00:00:00:00:02', 'name':'我的 笔记本'},

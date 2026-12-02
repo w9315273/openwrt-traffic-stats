@@ -133,7 +133,7 @@ return view.extend({
 			proxies.remove = function(sectionId) { this.write(sectionId, []); };
 		}
 		var directory = advanced.option(form.Value, 'storage_dir', _("Storage directory"),
-			_("Absolute path on persistent storage: traffic.db stores usage, devices stores device names. Mount external storage first."));
+			_("Use an absolute path for traffic.db and devices.json. Mount external storage first."));
 		directory.default = '/etc/traffic-stats';
 		directory.rmempty = false;
 		directory.cfgvalue = function(sectionId) {

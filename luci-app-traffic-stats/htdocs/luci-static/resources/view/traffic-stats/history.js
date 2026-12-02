@@ -53,9 +53,9 @@ return view.extend({
 		var devices = stats.deviceList(status), byId = {};
 		devices.forEach(function(item) { byId['d_' + item.id] = item; });
 		var selection = new URLSearchParams(window.location.search).get('device');
-		var target = /^[0-9a-f]{12}$/.test(selection || '') ? 'd_' + selection : 'total';
+		var target = stats.validDeviceId(selection) ? 'd_' + selection : 'total';
 		if (target !== 'total' && !byId[target]) {
-			var missing = { id: selection, mac: selection.match(/../g).join(':') };
+			var missing = { id: selection };
 			devices.push(missing); byId[target] = missing;
 		}
 		var deviceSelect = E('select', { 'class': 'ts-history-device-select', 'aria-label': _('Select device'),
@@ -109,7 +109,7 @@ return view.extend({
 		]);
 		function deviceName(key) {
 			return key === 'total' ? _('All devices') : key === 'unknown' ? _('Unattributed traffic') :
-				byId[key] ? stats.displayName(byId[key]) : key.slice(2).match(/../g).join(':');
+				stats.displayName(byId[key] || { id: key.slice(2) });
 		}
 		function isLocal(key) { return !!(byId[key] && byId[key].local); }
 		function usesAddressName(key) {
@@ -210,8 +210,8 @@ return view.extend({
 		function renderDevices(result) {
 			var grouped = {};
 			(result.rows || []).forEach(function(row) {
-				var match = /^(d_[0-9a-f]{12}|unknown)_(up|down)$/.exec(row.counter);
-				if (!match) return;
+				var match = /^(d_[0-9a-f]+|unknown)_(up|down)$/.exec(row.counter);
+				if (!match || match[1] !== 'unknown' && !stats.validDeviceId(match[1].slice(2))) return;
 				var item = grouped[match[1]] || (grouped[match[1]] = { key: match[1], up: 0n, down: 0n });
 				item[match[2]] += stats.integer(row.bytes);
 			});

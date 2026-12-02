@@ -1,5 +1,6 @@
-"""验证名称匹配优先级, 保证不合并设备或改动原始名称与计数."""
+"""验证旧名称规则的显示兼容性和设备 ID 的持久化."""
 from pathlib import Path
+from uuid import UUID
 import sys
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
@@ -80,15 +81,19 @@ class JsonStorageTests(unittest.TestCase):
         entries, revision = names.read(self.path)
         first = {'name': "我的 '笔记本'", 'mac': MAC}
         self.assertEqual(names.save(self.path, 'save', '', first, revision), '0')
-        self.assertEqual(names.read(self.path)[0], [first])
+        saved = names.read(self.path)[0]
+        identity = saved[0]['id']
+        self.assertEqual(UUID(hex=identity).version, 4)
+        self.assertEqual(saved, [dict(first, id=identity)])
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         with self.assertRaises(names.Conflict):
             names.save(self.path, 'save', '', {'name':'stale','mac':MAC}, revision)
         revision = names.read(self.path)[1]
         names.save(self.path, 'save', '', {'name':'IPv6','ip':'2001:db8::1'}, revision)
-        revision = names.read(self.path)[1]
+        entries, revision = names.read(self.path)
+        self.assertNotEqual(entries[0]['id'], entries[1]['id'])
         names.save(self.path, 'delete', '0', {}, revision)
-        self.assertEqual(names.read(self.path)[0], [{'name':'IPv6','ip':'2001:db8::1'}])
+        self.assertEqual(names.read(self.path)[0], [dict(name='IPv6', ip='2001:db8::1', id=entries[1]['id'])])
         with self.assertRaises(names.Conflict):
             names.save(self.path, 'delete', '1', {}, revision)
 
@@ -118,3 +123,22 @@ class JsonStorageTests(unittest.TestCase):
         names.write(self.path, [{'name':'new','mac':MAC}])
         names.initialize(self.path, source)
         self.assertEqual(names.read(self.path)[0][0]['name'], 'new')
+
+    def test_rule_ids_survive_upgrade_reorder_edit_and_storage_move(self):
+        entries = [dict(name='Same name', ip='172.18.1.2'), dict(name='Same name', mac=MAC), {}]
+        names.write(self.path, entries)
+        names.initialize(self.path)
+        migrated, revision = names.read(self.path)
+        first, second = migrated[0]['id'], migrated[1]['id']
+        self.assertNotEqual(first, second)
+        self.assertEqual(migrated[2], {})
+        inode = self.path.stat().st_ino
+        names.initialize(self.path)
+        self.assertEqual((self.path.stat().st_ino, names.read(self.path)[1]), (inode, revision))
+        names.write(self.path, [migrated[1], migrated[0]])
+        moved = self.path.with_name('moved.json')
+        names.initialize(moved, self.path)
+        names.save(moved, 'save', '1', dict(name='New name', ip='172.18.1.3'), names.read(moved)[1])
+        saved, _ = names.read(moved)
+        self.assertEqual([r['id'] for r in saved], [second, first])
+        self.assertEqual(saved[1], dict(id=first, name='New name', ip='172.18.1.3'))

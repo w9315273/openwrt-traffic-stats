@@ -16,7 +16,7 @@ define Package/traffic-stats
   CATEGORY:=Network
   TITLE:=Per-device traffic accounting with nftables
   PKGARCH:=all
-  DEPENDS:=+python3-light +python3-sqlite3 +rpcd +ubus +uci +nftables-json
+  DEPENDS:=+python3-light +python3-sqlite3 +python3-uuid +rpcd +ubus +uci +nftables-json
 endef
 
 define Package/traffic-stats/description

@@ -2,7 +2,7 @@
 
 import time
 
-from .nft import device_counter_id
+from .accounts import COUNTER_CAPACITY, device_counter_id
 
 MIN_WALL_MS = 1577836800000
 MAX_WALL_MS = 253402300800000
@@ -83,12 +83,12 @@ def build_sample(previous, current, inventory, boot_id, wall_ms, mono_ms,
         raise ValueError('Invalid sample inputs')
     previous = previous or {}
     for name, checkpoint in previous.items():
-        if (name != checkpoint.get('counter') or not _text(name, 32) or
+        if (name != checkpoint.get('counter') or not _text(name, COUNTER_CAPACITY) or
                 not all(_text(checkpoint.get(key), capacity, True) for key, capacity in
                         (('boot_id', 37), ('generation', 37), ('timezone', 128)))):
             raise ValueError('Invalid previous checkpoint')
     for name, counter in current.counters.items():
-        if (not _text(name, 32) or counter.get('name', name) != name or
+        if (not _text(name, COUNTER_CAPACITY) or counter.get('name', name) != name or
                 any(type(counter.get(key)) is not int or not 0 <= counter[key] <= UINT64_MAX
                     for key in ('handle', 'bytes', 'packets'))):
             raise ValueError('Invalid counter fields')
@@ -121,6 +121,14 @@ def build_sample(previous, current, inventory, boot_id, wall_ms, mono_ms,
 
     for name, counter in current.counters.items():
         old = previous.get(name)
+        identity = device_counter_id(name)
+        new_account = False
+        if old is None and identity and (counter['bytes'] or counter['packets']):
+            base = previous.get('total_' + identity[1])
+            if base and base['boot_id'] == boot_id and base['generation'] == current.generation:
+                # 同一代的上次快照还没有此计数器, 从创建到首次读取之间的流量也应入账.
+                old = dict(base, counter=name, handle=counter['handle'], bytes=0, packets=0)
+                new_account = True
         next_checkpoint = {'counter': name, 'handle': counter['handle'],
                            'bytes': counter['bytes'], 'packets': counter['packets'],
                            'boot_id': boot_id, 'generation': current.generation,
@@ -160,6 +168,8 @@ def build_sample(previous, current, inventory, boot_id, wall_ms, mono_ms,
         previous_clock_valid = wall_valid(old['wall_ms'])
         wall_elapsed = wall_ms - old['wall_ms'] if previous_clock_valid else 0
         flags = RECOVERY if resumed else 0
+        if new_account:
+            flags |= UNCERTAIN
         if (not mono_valid or not previous_clock_valid or wall_elapsed <= 0 or
                 abs(wall_elapsed - elapsed) > CLOCK_TOLERANCE_MS):
             flags |= UNCERTAIN | CLOCK
@@ -171,7 +181,6 @@ def build_sample(previous, current, inventory, boot_id, wall_ms, mono_ms,
         if mono_valid and previous_clock_valid and not resumed and elapsed <= max_gap_ms:
             rate['bytes_per_second'] = byte_count * 1000.0 / elapsed
             rate['packets_per_second'] = packet_count * 1000.0 / elapsed
-        identity = device_counter_id(name)
         # 继续更新检查点以正确计算重连增量, 但不为离线设备生成新的零用量明细.
         if (identity and inventory is not None and identity[0] not in inventory.devices
                 and not byte_count and not packet_count):
