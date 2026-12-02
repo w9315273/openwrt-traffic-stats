@@ -226,6 +226,7 @@
     "test_row_heights_and_mobile_overflow": "表格行高一致且移动端不会横向溢出",
     "test_refresh_preserves_scroll_selection_focus_and_uses_current_device": "刷新保留滚动, 文本选择和焦点且使用当前设备信息",
     "test_rows_added_removed_and_service_recovery": "设备行增删与服务恢复正确",
+    "test_device_list_follows_router_month_even_when_devices_are_offline": "按路由器月份筛选设备, 本月有流量的离线设备仍可见",
     "test_footer_uses_package_version_and_project_link": "页脚显示软件包版本和正确的项目链接"
   },
   "TooltipTests": {

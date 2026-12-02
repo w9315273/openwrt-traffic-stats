@@ -37,7 +37,12 @@ window.statusData = {
     configuration: { enabled: true, lan_devices: ['br-lan', 'br-lan2', 'iot'] },
     table_exists: true, table_owned: true, running: true, sampling_ok: true,
     local_date: '2026-11-08',
-    monthly: { month: '2026-11', counters: { total_up: '123', total_down: '456' } },
+    monthly: { month: '2026-11', counters: {
+        total_up: '123', total_down: '456',
+        d_000000000001_up: '120', d_000000000001_down: '400',
+        d_000000000002_down: '50', d_000000000003_up: '2',
+        d_000000000004_down: '6', d_000000000005_up: '1'
+    } },
     devices: [
         { id: '000000000001', hostname: 'Main', interfaces: ['br-lan'], up: {}, down: {} },
         { id: '000000000002', hostname: 'Guest', interfaces: ['br-lan2'], up: {}, down: {} },

@@ -271,7 +271,7 @@ return view.extend({
 			var statusKind = s.load_error || s.runtime_error || !s.running || s.stale ? 'warn' :
 				s.sampling_ok === false ? 'bad' : live ? 'good' : 'warn';
 			var rates = s.rates || {}, monthly = s.monthly;
-			var monthAvailable = monthly && monthly.month === (s.local_date || '').slice(0, 7);
+			var monthAvailable = monthly && monthly.counters && monthly.month === (s.local_date || '').slice(0, 7);
 			function monthBytes(counter) {
 				return monthAvailable ? stats.bytes(monthly.counters[counter] || '0') : placeholder();
 			}
@@ -291,9 +291,10 @@ return view.extend({
 			[rateValue(live ? (rates.total_up || {}).bytes_per_second : null),
 				rateValue(live ? (rates.total_down || {}).bytes_per_second : null), monthBytes('total_up'), monthBytes('total_down')
 			].forEach(function(value, index) { setValue(metricValues[index], value); });
-			var list = stats.deviceList(s).filter(function(device) {
-				return !selectedLan || !device.local && (device.interfaces || []).indexOf(selectedLan) !== -1;
-			});
+			var list = monthAvailable ? stats.deviceList(s).filter(function(device) {
+				return monthTotal('d_' + device.id) > 0n &&
+					(!selectedLan || !device.local && (device.interfaces || []).indexOf(selectedLan) !== -1);
+			}) : [];
 			function sortValue(device) {
 				if (sortKey === 'address')
 					return (device.addresses || []).filter(function(address) { return address.indexOf(':') === -1; })[0] || null;
@@ -420,7 +421,9 @@ return view.extend({
 				});
 				if (list.length && emptyMessage) { emptyMessage.remove(); emptyMessage = null; }
 				if (!list.length) {
-					var message = stats.empty(selectedLan ? _('No devices on this network') : _('No downstream devices found'), selectedLan ? '' : _('Check the LAN connection and device addresses. No usage can currently be attributed to a device.'));
+					var title = !monthAvailable ? _('Monthly usage unavailable') :
+						selectedLan ? _('No device usage on this network this month') : _('No device usage this month');
+					var message = stats.empty(title, '');
 					if (!emptyMessage || !emptyMessage.isEqualNode(message)) {
 						if (emptyMessage) emptyMessage.remove();
 						emptyMessage = message;

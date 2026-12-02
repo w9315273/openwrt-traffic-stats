@@ -20,7 +20,7 @@ class OverviewTests(BrowserTestCase):
         self.update("statusData.devices = statusData.devices.filter(d => !d.interfaces.includes('br-lan2'))")
         page.get_by_role('button', name='br-lan2', exact=True).click()
         self.assertTrue(page.locator('.ts-table-scroll').evaluate('''el =>
-            el.firstElementChild.tagName === 'TABLE' && el.lastElementChild.textContent.includes('No devices on this network')'''))
+            el.firstElementChild.tagName === 'TABLE' && el.lastElementChild.textContent.includes('No device usage on this network this month')'''))
         self.update("statusData.configuration.lan_devices = ['br-lan']")
         self.assertTrue(page.locator('.ts-lan-filters').is_hidden())
         self.assertEqual(page.locator('.ts-unknown').count(), 1)
@@ -99,6 +99,8 @@ class OverviewTests(BrowserTestCase):
 
     def test_rows_added_removed_and_service_recovery(self):
         self.update("statusData.devices.push({id:'000000000006',hostname:'New',interfaces:['br-lan']})")
+        self.assertEqual(self.page.locator('[data-device="000000000006"]').count(), 0)
+        self.update("statusData.monthly.counters.d_000000000006_up = '1'")
         self.assertEqual(self.page.locator('[data-device="000000000006"]').count(), 1)
         self.update("statusData.devices = statusData.devices.filter(d => d.id !== '000000000001')")
         self.assertEqual(self.page.locator('[data-device="000000000001"]').count(), 0)
@@ -109,6 +111,20 @@ class OverviewTests(BrowserTestCase):
         for order in ('ascending', 'descending'):
             self.page.locator('[data-sort="total"]').click()
             self.assertEqual(self.page.locator('[data-sort="total"]').evaluate('el => el.parentNode.getAttribute("aria-sort")'), order)
+
+    def test_device_list_follows_router_month_even_when_devices_are_offline(self):
+        names = self.page.locator('.ts-device-name-text')
+        self.update("statusData.local_date = '2026-12-01'")
+        self.assertEqual(names.count(), 0)
+        self.assertTrue(self.page.get_by_text('Monthly usage unavailable').is_visible())
+        self.update("statusData.monthly = { month: '2026-12', counters: { d_000000000001_up: '0', d_000000000001_down: '0' } }")
+        self.assertEqual(names.count(), 0)
+        self.assertTrue(self.page.get_by_text('No device usage this month').is_visible())
+        self.update("""
+            statusData.monthly.counters.d_000000000002_up = '1';
+            statusData.monthly.counters.d_000000000005_down = '2';
+        """)
+        self.assertEqual(names.all_text_contents(), ['Saved', 'Guest'])
 
     def test_footer_uses_package_version_and_project_link(self):
         footer = self.page.locator('.ts-footer a')
