@@ -4,7 +4,7 @@ TRAFFIC_STATS_SOURCE_DIR?=$(realpath $(TRAFFIC_STATS_PACKAGE_DIR)/../..)
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=traffic-stats
-PKG_VERSION:=1.0.4
+PKG_VERSION:=1.0.5
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-3.0-only
 PKG_FILE_DEPENDS:=$(TRAFFIC_STATS_SOURCE_DIR)/src $(TRAFFIC_STATS_SOURCE_DIR)/Makefile
@@ -16,7 +16,7 @@ define Package/traffic-stats
   CATEGORY:=Network
   TITLE:=Per-device traffic accounting with nftables
   PKGARCH:=all
-  DEPENDS:=+python3-light +python3-sqlite3 +rpcd +ubus +uci +nftables-json
+  DEPENDS:=+python3-light +python3-sqlite3 +python3-uuid +rpcd +ubus +uci +nftables-json
 endef
 
 define Package/traffic-stats/description

@@ -10,7 +10,7 @@ import sqlite3
 import sys
 import time
 
-from . import discovery, nft, proxy, sample, storage, store
+from . import accounts, discovery, names, nft, proxy, sample, storage, store
 from .common import dumps, loads, read_json, run
 from .runtime import clock_ms, read_id, read_runtime, set_timezone, write_runtime
 
@@ -170,6 +170,10 @@ class Collector:
         self.timezone = _timezone(options.timezone)
         self.boot_id = read_id("/proc/sys/kernel/random/boot_id")
         self.store = None
+        self.rules_path = None
+        self.rules_stamp = None
+        self.rules = []
+        self.rules_error = ''
         self.previous = {}
         self.previous_generation = ""
         self.inventory = None
@@ -187,8 +191,9 @@ class Collector:
             try:
                 previous = read_runtime(options.runtime_file)
                 local = next((device for device in previous.get('devices', []) if device.get('local')), None)
-                if local and discovery.normalize_mac(local.get('mac')) == (local.get('mac'), local.get('id')):
-                    self.local_device = {key: local[key] for key in ('id', 'mac', 'hostname', 'local')}
+                physical = discovery.normalize_mac(local.get('mac')) if local else None
+                if physical:
+                    self.local_device = dict(id=physical[1], mac=physical[0], hostname=local['hostname'], local=True)
             except (OSError, ValueError, KeyError):
                 pass
         self.storage_error = ""
@@ -207,11 +212,32 @@ class Collector:
     def stop(self, signum, frame):
         self.stopping = True
 
+    def reload_rules(self):
+        if self.rules_path is None:
+            return
+        try:
+            stat = self.rules_path.stat()
+            stamp = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+            if stamp == self.rules_stamp:
+                return
+            rules, _ = names.rules(names.read(self.rules_path)[0])
+            if any('id' not in rule for rule in rules):
+                rules, _ = names.rules(names.initialize(self.rules_path))
+            # 只在文件改变时重新发现设备, 普通轮询不解析规则或重写内核映射.
+            self.rules, self.rules_stamp = rules, stamp
+            self.next_discovery_mono = 0
+            self.rules_error = ''
+        except (OSError, ValueError) as error:
+            if str(error) != self.rules_error:
+                print('Cannot reload device rules; keeping previous rules: ' + str(error), file=sys.stderr)
+            self.rules_error = str(error)
+
     def collect(self):
         options = self.options
         self.sample_error = ""
         step = "Read nftables state"
         try:
+            self.reload_rules()
             now = clock_ms()
             refresh_discovery = (self.inventory is None or now >= self.next_discovery_mono or
                                  options.command != 'watch')
@@ -230,9 +256,12 @@ class Collector:
             flowtables_present = state.flowtables_present if refresh_discovery else self.flowtables_present
             inventory, leases_available, listeners = self.inventory, self.leases_available, self.listeners
             proxy_ips = self.proxy_ips
+            local_device = self.local_device
             if refresh_discovery:
                 step = "Read device discovery sources"
                 inventory, leases_available = read_inventory(options, self.local_device)
+                local_device = next((dict(d) for d in inventory.devices.values() if d.get('local')), None)
+                inventory = accounts.assign(inventory, self.rules)
                 step = "Read proxy containers"
                 proxy_error = ""
                 try:
@@ -292,6 +321,8 @@ class Collector:
             if self.store:
                 step = "Stage history"
                 try:
+                    if refresh_discovery:
+                        self.store.sync_rules(self.rules)
                     self.store.stage(measured["batch"])
                 except (ValueError, sqlite3.Error, OverflowError) as error:
                     self.storage_error = str(error)
@@ -302,7 +333,7 @@ class Collector:
             step = 'Calculate monthly usage'
             monthly = (self.store.month_usage(time.strftime('%Y-%m-%d', time.localtime(wall_ms // 1000)))
                        if self.store and measured['clock_valid'] else None)
-            self.local_device = next((dict(device) for device in inventory.devices.values() if device.get('local')), None)
+            self.local_device = local_device
             self.latest = nft.report(updated, inventory)
             self.latest.update(rates=measured["rates"], sample_wall_ms=wall_ms, sample_mono_ms=mono_ms,
                 clock_valid=measured["clock_valid"], quality_flags=measured["quality_flags"],
@@ -378,6 +409,9 @@ class Collector:
                 _check_paths(self.options)
             if self.options.database:
                 self.store = store.Store(self.options.database, self.options.retention)
+                self.rules_path = Path(self.options.database).with_name('devices.json')
+                if not self.options.storage_dir:
+                    names.initialize(self.rules_path)
                 self.local_device = self.store.load_local_device() or self.local_device
                 self.previous = self.store.load_checkpoints()
                 self.resumed = bool(self.previous)

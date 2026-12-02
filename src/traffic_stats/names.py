@@ -1,4 +1,4 @@
-"""Display-only JSON naming rules; device identity and accounting stay unchanged."""
+"""设备规则与稳定 ID 的持久化."""
 import fcntl
 import hashlib
 import ipaddress
@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import tempfile
 import shlex
+import uuid
 
 from .common import loads, run
 
@@ -20,6 +21,7 @@ def address(value):
 
 def rules(sections):
     result, invalid = [], []
+    seen_ids = set()
     if not isinstance(sections, list):
         raise ValueError('Device names must be a JSON array')
     for index, section in enumerate(sections):
@@ -41,7 +43,14 @@ def rules(sections):
                 ip = address(ip)
             if not mac and not ip:
                 raise ValueError('A naming rule requires MAC or IP')
-            result.append({'section': section_id, 'name': name, 'mac': mac, 'ip': ip})
+            rule = {'section': section_id, 'name': name, 'mac': mac, 'ip': ip}
+            if 'id' in section:
+                identity = section['id']
+                if not isinstance(identity, str) or not re.fullmatch(r'[0-9a-f]{32}', identity) or identity in seen_ids:
+                    raise ValueError('Invalid or duplicate rule ID')
+                seen_ids.add(identity)
+                rule['id'] = identity
+            result.append(rule)
         except ValueError:
             invalid.append(section_id)
     return result, invalid
@@ -112,14 +121,23 @@ def write(path, entries):
         Path(temporary).unlink(missing_ok=True)
 
 
+def _assign_ids(entries):
+    changed = False
+    for rule in rules(entries)[0]:
+        if 'id' not in rule:
+            entries[int(rule['section'])]['id'] = uuid.uuid4().hex
+            changed = True
+    return changed
+
+
 def initialize(path, source=None):
     with (path.parent / '.devices.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if not path.exists():
-            entries, _ = read(source if source and source.is_file() else path)
+        exists = path.exists()
+        entries, _ = read(source if not exists and source and source.is_file() else path)
+        if _assign_ids(entries) or not exists:
             write(path, entries)
-        else:
-            read(path)
+        return entries
 
 
 class Conflict(ValueError):
@@ -129,7 +147,7 @@ class Conflict(ValueError):
 def save(path, action, section, values, revision):
     path = Path(path)
     path.parent.mkdir(mode=0o700, exist_ok=True)
-    # A separate lock survives atomic replacement of the data file.
+    # 锁文件独立于配置文件, 原子替换配置时其他写入者仍需等待.
     with (path.parent / '.devices.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         entries, current = read(path)
@@ -146,17 +164,29 @@ def save(path, action, section, values, revision):
                 raise ValueError('Invalid naming rule')
             entry = {key: checked[0][key] for key in ('name', 'mac', 'ip') if checked[0][key]}
             if section:
+                previous = next((rule for rule in rules(entries)[0] if rule['section'] == str(index)), {})
+                if 'id' in previous:
+                    entry['id'] = previous['id']
                 entries[index] = entry
             else:
                 entries.append(entry)
+        _assign_ids(entries)
         write(path, entries)
     return str(index)
 
 
 def apply(devices, naming_rules):
-    # Stable sorting makes the first configured rule win at equal specificity.
-    ordered = sorted(naming_rules, key=lambda rule: (bool(rule['mac']) * 2 + bool(rule['ip'])), reverse=True)
+    by_id = {rule['id']: rule for rule in naming_rules if 'id' in rule}
+    # 首次升级后采集器尚未启动时, 旧配置和旧快照仍可按原有优先级显示.
+    legacy = sorted((rule for rule in naming_rules if 'id' not in rule),
+                    key=lambda rule: (bool(rule['mac']), bool(rule['ip'])), reverse=True)
     for device in devices:
+        identity = device.get('id', '')
+        rule = by_id.get(identity)
+        device['custom_name'] = rule['name'] if rule else device.get('label', '')
+        device['name_rule'] = rule['section'] if rule else ''
+        if not legacy or len(identity or '') == 32:
+            continue
         mac = (device.get('mac') or '').lower()
         addresses = set()
         for ip in device.get('addresses', []):
@@ -164,9 +194,7 @@ def apply(devices, naming_rules):
                 addresses.add(address(ip))
             except ValueError:
                 pass
-        device['custom_name'] = ''
-        device['name_rule'] = ''
-        for rule in ordered:
+        for rule in legacy:
             if (not rule['mac'] or rule['mac'] == mac) and (not rule['ip'] or rule['ip'] in addresses):
                 device['custom_name'] = rule['name']
                 device['name_rule'] = rule['section']

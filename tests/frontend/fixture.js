@@ -9,6 +9,7 @@ String.prototype.format = function(...values) {
 window.E = (tag, attributes, children) => {
     const element = document.createElement(tag);
     for (const [key, value] of Object.entries(attributes || {})) {
+        if (value == null) continue;
         if (typeof value === 'function') element.addEventListener(key, value);
         else if (key === 'hidden') element.hidden = value;
         else element.setAttribute(key, value);
@@ -28,7 +29,9 @@ window.L = {
     hasViewPermission: () => true
 };
 window.rpc = {
-    declare: ({ method }) => async () => {
+    declare: ({ method }) => async (...args) => {
+        if (window.rpcHandlers && window.rpcHandlers[method])
+            return { ok: true, data: await window.rpcHandlers[method](...args) };
         if (method === 'status') return { ok: true, data: window.statusData };
         throw new Error('Unexpected RPC method: ' + method);
     }

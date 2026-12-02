@@ -31,6 +31,7 @@ class HistoryRetentionTests(unittest.TestCase):
     def legacy(self, rows):
         with closing(store.Store(self.path, '3mo')) as db:
             db.db.execute('ALTER TABLE usage_30min RENAME TO usage_10min')
+            db.db.execute('ALTER TABLE devices DROP COLUMN label')
             db.db.execute('CREATE TABLE usage_hourly(counter TEXT)')
             db.db.execute('PRAGMA user_version=2')
             db.db.executemany('INSERT INTO usage_10min VALUES(?,?,?,?,?,?,?,?)', rows)
@@ -120,7 +121,7 @@ class HistoryRetentionTests(unittest.TestCase):
         from traffic_stats.collector import parse_options
         self.assertEqual(parse_options(['status', '--retention', '0']).retention, '0')
         with closing(store.Store(self.path, '0')) as db:
-            db.db.execute("INSERT INTO devices VALUES('020000000002','02:00:00:00:00:02','old client',1)")
+            db.db.execute("INSERT INTO devices(id,mac,hostname,last_seen_ms) VALUES('020000000002','02:00:00:00:00:02','old client',1)")
             db.stage({'checkpoints': {'total_up': checkpoint(200)},
                       'rows': [usage(25, day='2020-01-01')],
                       'events': [{'wall_ms': 1, 'kind': 'initial_baseline', 'counter': 'total_up', 'detail': 'old event'}]})

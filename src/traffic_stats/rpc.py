@@ -25,7 +25,6 @@ SCHEMA = {
     "name_list": {},
     "name_save": {"action": "", "section": "", "name": "", "mac": "", "ip": "", "revision": ""},
 }
-COUNTER = re.compile(r"(?:total|unknown|d_[0-9a-f]{12})_(?:up|down)\Z")
 
 
 def failure(code, message):
@@ -161,7 +160,7 @@ def history(request, configuration):
     first, last = date_number(from_date), date_number(to_date)
     counter = request.get("counter", "")
     if (not valid_string(resolution) or first is None or last is None or last < first or
-            not valid_string(counter) or (counter and not COUNTER.fullmatch(counter))):
+            not valid_string(counter) or (counter and not store.valid_counter(counter))):
         return failure("invalid_request", "Invalid history dates, resolution or counter.")
     maximum = {"30min": 1, "day": 366, "month": 3660}.get(resolution)
     if maximum is None:

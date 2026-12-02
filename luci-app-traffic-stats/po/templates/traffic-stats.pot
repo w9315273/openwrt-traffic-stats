@@ -33,7 +33,7 @@ msgid "%s: %s"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/traffic-stats/settings.js:137
-msgid "Absolute path on persistent storage: traffic.db stores usage, devices stores device names. Mount external storage first."
+msgid "Use an absolute path for traffic.db and devices.json. Mount external storage first."
 msgstr ""
 
 #: htdocs/luci-static/resources/view/traffic-stats/settings.js:42
@@ -292,8 +292,12 @@ msgstr ""
 msgid "Name rule"
 msgstr ""
 
-#: htdocs/luci-static/resources/traffic-stats.js:223
-msgid "Names are display labels only. Deleting a rule restores another matching rule or the hostname."
+#: htdocs/luci-static/resources/traffic-stats.js:216
+msgid "Matching traffic is counted together. Renaming a rule keeps its history."
+msgstr ""
+
+#: htdocs/luci-static/resources/traffic-stats.js:115
+msgid "Saved device"
 msgstr ""
 
 #: htdocs/luci-static/resources/traffic-stats.js:136

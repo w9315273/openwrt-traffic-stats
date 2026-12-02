@@ -106,8 +106,13 @@ function quality(flags) {
 var nameList = rpc.declare({ object: 'traffic-stats', method: 'name_list', expect: { '': {} }, reject: true });
 var nameSave = rpc.declare({ object: 'traffic-stats', method: 'name_save', params: ['action', 'section', 'name', 'mac', 'ip', 'revision'], expect: { '': {} }, reject: true });
 
+function validDeviceId(id) {
+	return typeof id === 'string' && /^(?:[0-9a-f]{12}|[0-9a-f]{32})$/.test(id);
+}
+
 function displayName(device) {
-	return device.custom_name || device.hostname || device.mac || device.id;
+	return device.custom_name || device.label || device.hostname || device.mac ||
+		(device.id && device.id.length === 12 ? device.id.match(/../g).join(':') : _('Saved device'));
 }
 
 function canonicalIP(value) {
@@ -151,16 +156,21 @@ async function editDeviceName(device, onSaved) {
 		errorBox.textContent = '';
 	}
 	rule.addEventListener('change', selected);
-	var addresses = (device.addresses || []).map(canonicalIP), specificity = -1;
 	rule.value = '';
-	snapshot.rules.forEach(function(item) {
-		var score = (item.mac ? 2 : 0) + (item.ip ? 1 : 0);
-		if (score > specificity && (!item.mac || item.mac === (device.mac || '').toLowerCase()) &&
-			(!item.ip || addresses.indexOf(canonicalIP(item.ip)) !== -1)) {
-			rule.value = item.section;
-			specificity = score;
-		}
-	});
+	if (device.id.length === 32) {
+		var ownRule = snapshot.rules.find(function(item) { return item.id === device.id; });
+		if (ownRule) rule.value = ownRule.section;
+	} else {
+		var addresses = (device.addresses || []).map(canonicalIP), specificity = -1;
+		snapshot.rules.forEach(function(item) {
+			var score = (item.mac ? 2 : 0) + (item.ip ? 1 : 0);
+			if (!item.id && score > specificity && (!item.mac || item.mac === (device.mac || '').toLowerCase()) &&
+				(!item.ip || addresses.indexOf(canonicalIP(item.ip)) !== -1)) {
+				rule.value = item.section;
+				specificity = score;
+			}
+		});
+	}
 	selected();
 
 	async function persist(deleting) {
@@ -199,11 +209,11 @@ async function editDeviceName(device, onSaved) {
 	ui.showModal(_("Device name"), [ E('form', {
 		'class': 'ts-name-editor', submit: function(event) { event.preventDefault(); return persist(false); }
 	}, [
-		E('p', { 'class': 'ts-name-device' }, [ device.mac || device.id,
+		E('p', { 'class': 'ts-name-device' }, [ device.mac || '--',
 			E('br'), (device.addresses || []).join(' / ') || _("No current IP address") ]),
 		field(_("Rule"), rule), field(_("Custom name"), name), field(_("Match MAC"), mac), field(_("Match IP"), ip),
 		E('p', { 'class': 'ts-name-help' }, _("Enter MAC or IP; if both are set, both must match. Priority: MAC + IP > MAC > IP, then configuration order.")),
-		E('p', { 'class': 'ts-name-help' }, _("Names are display labels only. Deleting a rule restores another matching rule or the hostname.")),
+		E('p', { 'class': 'ts-name-help' }, _("Matching traffic is counted together. Renaming a rule keeps its history.")),
 		errorBox,
 		E('div', { 'class': 'ts-name-actions' }, [
 			E('a', { href: L.url('admin/services/traffic-stats/history') + '?device=' + encodeURIComponent(device.id) }, _("View device history")),
@@ -216,7 +226,7 @@ async function editDeviceName(device, onSaved) {
 function deviceList(status) {
 	var devices = {};
 	(status.known_devices || []).concat(status.devices || []).forEach(function(device) {
-		if (device && /^[0-9a-f]{12}$/.test(device.id || '')) {
+		if (device && validDeviceId(device.id)) {
 			var previous = devices[device.id] || {};
 			devices[device.id] = Object.assign({}, previous, device, {
 				hostname: device.hostname || previous.hostname || ''
@@ -249,6 +259,7 @@ return baseclass.extend({
 	quality: quality,
 	deviceList: deviceList,
 	displayName: displayName,
+	validDeviceId: validDeviceId,
 	editDeviceName: editDeviceName,
 	loadStyle: function() {
 		if (!document.getElementById('traffic-stats-style'))

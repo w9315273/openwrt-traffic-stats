@@ -374,7 +374,7 @@ return view.extend({
 					record.name.classList.toggle('ts-monospace', !device.custom_name && !device.hostname);
 					record.button.setAttribute('aria-label', _('Edit device name: %s').format(stats.displayName(device)));
 					setValue(record.name, stats.displayName(device));
-					setValue(record.row.cells[1], device.mac || device.id);
+					setValue(record.row.cells[1], device.mac || placeholder());
 					record.addresses.forEach(function(element, index) {
 						setValue(element, (device.addresses || []).filter(function(address) {
 							return (address.indexOf(':') !== -1) === (index === 1);
