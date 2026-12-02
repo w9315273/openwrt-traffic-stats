@@ -54,10 +54,6 @@ msgstr "后台采样频率, 与概览刷新间隔独立."
 msgid "Cannot read collection status. Check the service and system log."
 msgstr "无法读取采集状态. 请检查服务是否正常运行和系统日志."
 
-#: htdocs/luci-static/resources/view/traffic-stats/overview.js:214
-msgid "Check the LAN connection and device addresses. No usage can currently be attributed to a device."
-msgstr "检查 LAN 连接和设备地址. 当前没有可归属的设备用量."
-
 #: htdocs/luci-static/resources/traffic-stats.js:147
 msgid "Close"
 msgstr "关闭"
@@ -326,9 +322,9 @@ msgstr "当天没有时段明细."
 msgid "No device usage for this day"
 msgstr "当天暂无设备用量"
 
-#: htdocs/luci-static/resources/view/traffic-stats/overview.js:214
-msgid "No downstream devices found"
-msgstr "尚未发现下游设备"
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js
+msgid "No device usage this month"
+msgstr "本月暂无设备流量"
 
 #: htdocs/luci-static/resources/traffic-stats.js:39
 msgid "No history database yet. Enable collection to start recording usage."
@@ -600,8 +596,11 @@ msgstr "全部"
 msgid "LAN devices"
 msgstr "LAN 网络设备"
 
-msgid "No devices on this network"
-msgstr "此网络下暂无设备"
+msgid "No device usage on this network this month"
+msgstr "此网络本月暂无设备流量"
+
+msgid "Monthly usage unavailable"
+msgstr "本月用量暂不可用"
 
 msgid "Included in totals, but not yet matched to a device."
 msgstr "已计入总量, 暂时无法归属到具体设备."
