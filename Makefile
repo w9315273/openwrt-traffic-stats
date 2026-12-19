@@ -7,8 +7,8 @@ PYTHON_SOURCES := $(wildcard src/traffic_stats/*.py)
 all:
 	mkdir -p $(BUILD_DIR)/traffic_stats
 	cp $(PYTHON_SOURCES) $(BUILD_DIR)/traffic_stats/
-	cp src/traffic-statsd src/traffic-stats-rpc $(BUILD_DIR)/
-	chmod 755 $(BUILD_DIR)/traffic-statsd $(BUILD_DIR)/traffic-stats-rpc
+	cp src/traffic-statsd src/traffic-stats-rpc src/traffic-stats.uc $(BUILD_DIR)/
+	chmod 755 $(BUILD_DIR)/traffic-statsd $(BUILD_DIR)/traffic-stats-rpc $(BUILD_DIR)/traffic-stats.uc
 
 $(BUILD_DIR):
 	mkdir -p $@
