@@ -264,30 +264,40 @@ def dispatch(method, request, paths):
     return service(request, configuration, paths.service_script)
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runtime-file", default="/var/run/traffic-stats.json")
-    parser.add_argument("--service-script", default="/etc/init.d/traffic-stats")
-    parser.add_argument("verb", choices=("list", "call"))
-    parser.add_argument("method", nargs="?")
-    paths = parser.parse_args(argv)
-    if paths.verb == "list" and paths.method is None:
-        reply = SCHEMA
-    elif paths.verb == "call" and paths.method is not None:
-        try:
-            request = read_request(sys.stdin.buffer)
-        except (ValueError, UnicodeError, OSError, RecursionError):
-            reply = failure("invalid_request", "Expected a bounded JSON object with supported parameters.")
-        else:
-            reply = dispatch(paths.method, request, paths)
-    else:
-        parser.error("Expected list or call METHOD")
+def call(method, stream, paths):
+    try:
+        request = read_request(stream)
+    except (ValueError, UnicodeError, OSError, RecursionError):
+        return failure("invalid_request", "Expected a bounded JSON object with supported parameters.")
+    return dispatch(method, request, paths)
+
+
+def encode_reply(reply):
     output = json.dumps(reply, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     if len(output) > MAX_RESPONSE:
         output = json.dumps(failure("response_too_large", "Reduce the query range or row limit."),
                             separators=(",", ":")).encode("utf-8")
+    return output + b"\n"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime-file", default="/var/run/traffic-stats.json")
+    parser.add_argument("--service-script", default="/etc/init.d/traffic-stats")
+    parser.add_argument("verb", choices=("list", "call", "start-query"))
+    parser.add_argument("method", nargs="?")
+    paths = parser.parse_args(argv)
+    if paths.verb == "list" and paths.method is None:
+        reply = SCHEMA
+    elif paths.verb == "start-query" and paths.method is None:
+        from . import query
+        return query.start(paths)
+    elif paths.verb == "call" and paths.method is not None:
+        reply = call(paths.method, sys.stdin.buffer, paths)
+    else:
+        parser.error("Expected list, call METHOD or start-query")
     try:
-        sys.stdout.buffer.write(output + b"\n")
+        sys.stdout.buffer.write(encode_reply(reply))
     except OSError:
         return 1
     return 0

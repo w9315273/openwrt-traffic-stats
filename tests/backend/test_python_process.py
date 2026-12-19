@@ -24,6 +24,21 @@ class ProcessTests(unittest.TestCase):
         code = "import sys; sys.stdout.buffer.write(b'y'*262144); sys.stdout.flush(); sys.stdout.buffer.write(sys.stdin.buffer.read())"
         self.assertEqual(common.run(self.command(code), input_data=payload), b'y' * 262144 + payload)
 
+    def test_closed_stdout_waits_for_exit_without_empty_poll(self):
+        select = common.selectors.DefaultSelector.select
+
+        def checked(selector, timeout):
+            self.assertTrue(selector.get_map())
+            return select(selector, timeout)
+
+        with patch.object(common.selectors.DefaultSelector, 'select', checked):
+            code = 'import os,time; os.close(1); time.sleep(0.02)'
+            self.assertEqual(common.run(self.command(code)), b'')
+            with self.assertRaises(OSError):
+                common.run(self.command(code + '; raise SystemExit(1)'))
+            with self.assertRaises(TimeoutError):
+                common.run(self.command(code + '; time.sleep(2)'), timeout=.2)
+
     def test_arguments_are_literal_and_exit_failure_is_reported(self):
         value = '$(echo accidental); `id`'
         self.assertEqual(common.run(self.command('import sys; print(sys.argv[1],end="")') + [value]), value.encode())

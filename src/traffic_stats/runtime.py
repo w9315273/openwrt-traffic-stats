@@ -12,7 +12,10 @@ def clock_ms(clock=time.CLOCK_BOOTTIME):
 
 
 def set_timezone(zone):
-    os.environ["TZ"] = zone
+    if zone is None:
+        os.environ.pop("TZ", None)
+    else:
+        os.environ["TZ"] = zone
     # OpenWrt's musl reloads TZ in localtime; its Python may omit tzset.
     if hasattr(time, "tzset"):
         time.tzset()

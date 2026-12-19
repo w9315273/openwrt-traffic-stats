@@ -80,7 +80,15 @@ def run(argv, input_data=None, capture=True, cancel=None, timeout=15, max_output
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError(errno.ETIMEDOUT, "Command timed out: " + argv[0])
-                for key, event in selector.select(min(remaining, 0.1)):
+                wait = min(remaining, 0.1)
+                # ubus 可能先关闭输出再退出. 空选择器无法感知进程退出, 会平白等满 100ms.
+                if not selector.get_map():
+                    try:
+                        child.wait(timeout=wait)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    continue
+                for key, event in selector.select(wait):
                     if event & selectors.EVENT_READ:
                         data = os.read(key.fd, 65536)
                         if not data:
