@@ -3,7 +3,7 @@ PYTHON ?= python3
 TEST_TMP_DIR := $(abspath .local/tmp)
 PYTHON_SOURCES := $(wildcard src/traffic_stats/*.py)
 
-.PHONY: all clean test test-backend test-frontend
+.PHONY: all clean test test-backend test-frontend test-rust
 all:
 	mkdir -p $(BUILD_DIR)/traffic_stats
 	cp $(PYTHON_SOURCES) $(BUILD_DIR)/traffic_stats/
@@ -33,3 +33,11 @@ test-backend: all | $(TEST_TMP_DIR)
 
 test-frontend: | $(TEST_TMP_DIR)
 	@$(PYTHON) tests/run-python.py --label '浏览器' discover tests/frontend
+
+# 对账单独运行, 常规回归和 OpenWrt 打包均不依赖 Rust.
+RUST_TARGET := .local/traffic-accounting
+RUST_ARGS := --manifest-path rust/traffic-accounting/Cargo.toml --target-dir $(RUST_TARGET) --locked --offline
+test-rust: | $(TEST_TMP_DIR)
+	TZ=UTC0 cargo test $(RUST_ARGS)
+	cargo build $(RUST_ARGS) --example replay
+	$(PYTHON) -B tests/backend/compare_accounting.py $(RUST_TARGET)/debug/examples/replay $(if $(SAMPLES),"$(SAMPLES)")
