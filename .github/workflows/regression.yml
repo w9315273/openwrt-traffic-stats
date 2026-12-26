@@ -55,3 +55,17 @@ jobs:
           .local/ci-venv/bin/python -m playwright install --with-deps chromium
       - name: 运行前端回归测试
         run: make test-frontend PYTHON=.local/ci-venv/bin/python
+
+  rust:
+    name: Rust 流量对账
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 按锁文件下载 Rust 依赖
+        run: cargo fetch --locked --manifest-path rust/traffic-accounting/Cargo.toml
+      - name: 运行 Rust 测试并与 Python 离线对账
+        run: make test-rust
