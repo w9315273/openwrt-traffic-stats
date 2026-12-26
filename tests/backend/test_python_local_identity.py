@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tests/reference'))
 from traffic_stats.discovery import Inventory
 from traffic_stats.store import SCHEMA_VERSION, Store, StoreError
 

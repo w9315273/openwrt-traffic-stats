@@ -3,7 +3,7 @@ from pathlib import Path
 from uuid import UUID
 import sys
 import unittest
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tests/reference'))
 from traffic_stats import names
 
 MAC = '84:2f:57:29:06:1f'

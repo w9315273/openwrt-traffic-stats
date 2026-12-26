@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tests/reference'))
 from traffic_stats import store, runtime, sample, config
 from test_python_accounting import utc, checkpoint, usage, WALL
 

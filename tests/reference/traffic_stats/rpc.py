@@ -284,18 +284,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime-file", default="/var/run/traffic-stats.json")
     parser.add_argument("--service-script", default="/etc/init.d/traffic-stats")
-    parser.add_argument("verb", choices=("list", "call", "start-query"))
+    parser.add_argument("verb", choices=("list", "call"))
     parser.add_argument("method", nargs="?")
     paths = parser.parse_args(argv)
     if paths.verb == "list" and paths.method is None:
         reply = SCHEMA
-    elif paths.verb == "start-query" and paths.method is None:
-        from . import query
-        return query.start(paths)
     elif paths.verb == "call" and paths.method is not None:
         reply = call(paths.method, sys.stdin.buffer, paths)
     else:
-        parser.error("Expected list, call METHOD or start-query")
+        parser.error("Expected list or call METHOD")
     try:
         sys.stdout.buffer.write(encode_reply(reply))
     except OSError:

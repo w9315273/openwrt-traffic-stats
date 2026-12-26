@@ -7,7 +7,7 @@ import tempfile
 import time
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tests/reference'))
 import test_python_accounting as accounting
 from test_python_accounting import checkpoint, utc, WALL
 from traffic_stats.store import SCHEMA_VERSION, Store, query

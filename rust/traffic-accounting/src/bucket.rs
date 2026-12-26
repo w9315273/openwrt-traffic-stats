@@ -12,7 +12,11 @@ pub struct Bucket {
 }
 
 fn local(second: i64) -> Result<libc::tm, SampleError> {
-    let stamp = libc::time_t::try_from(second).map_err(|_| SampleError::LocalTime)?;
+    #[cfg(target_pointer_width = "64")]
+    let stamp = second;
+    // 离线对账环境的 time_t 可能较窄, 不能静默截断.
+    #[cfg(not(target_pointer_width = "64"))]
+    let stamp = second.try_into().map_err(|_| SampleError::LocalTime)?;
     let mut out = MaybeUninit::uninit();
     // localtime_r 成功时写入调用方独占的 tm. 只读取数值字段, 不持有时区字符串指针.
     unsafe {

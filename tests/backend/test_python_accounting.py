@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'src'))
+sys.path.insert(0, str(ROOT / 'tests/reference'))
 from traffic_stats.sample import (build_sample, CLOCK, GAP, RECOVERY, TIMEZONE, UNCERTAIN)
 from traffic_stats.store import SCHEMA_VERSION, Store, StoreError, query, devices
 
