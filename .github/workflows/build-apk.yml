@@ -215,7 +215,18 @@ jobs:
             if (( ${#files[@]} != 1 )); then
               echo "::error::Expected exactly one ${package} APK"; exit 1
             fi
-            cp "${files[@]}" "$GITHUB_WORKSPACE/.local/dist/"
+            file="${files[0]}"
+            filename="${file##*/}"
+            # 仅在下载用的核心包副本上标注架构, 保留 SDK 包源中的原文件名.
+            if [[ "$package" == "traffic-stats" ]]; then
+              arch=$("$SDK_DIR/staging_dir/host/bin/apk" adbdump --allow-untrusted --format json "$file" |
+                jq -r '.info.arch | strings')
+              [[ "$arch" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || {
+                echo "::error::Missing or invalid architecture for ${package}"; exit 1
+              }
+              filename="${filename%.apk}-${arch}.apk"
+            fi
+            cp "$file" "$GITHUB_WORKSPACE/.local/dist/$filename"
           done < "$RUNNER_TEMP/traffic-stats-packages"
 
       - name: 校验 APK 架构、运行时依赖和版本
