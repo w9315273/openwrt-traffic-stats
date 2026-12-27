@@ -1,0 +1,19 @@
+[package]
+name = "traffic-stats"
+version = "1.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+clap = { version = "4", default-features = false, features = ["derive", "std", "help", "usage", "error-context"] }
+indexmap = { version = "2", features = ["serde"] }
+libc = "0.2"
+rusqlite = { version = "0.37", features = ["backup", "functions", "modern_sqlite"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+sha2 = "0.10"
+shell-words = "1"
+traffic-accounting = { path = "../traffic-accounting" }

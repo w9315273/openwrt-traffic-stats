@@ -44,6 +44,9 @@ class CollectorTests(unittest.TestCase):
         self.database = self.root / 'traffic.db'
         self.runtime = self.root / 'runtime.json'
         self.snapshot = self.root / 'ruleset.json'
+        self.plans = self.root / 'plans'
+        self.neighbors = self.root / 'neighbors'
+        self.neighbors.write_text('')
         self.fail_reads = self.root / 'fail-reads'
         self.process = None
         self.starts = 0
@@ -60,17 +63,22 @@ class CollectorTests(unittest.TestCase):
             '        sys.exit(7)\n'
             "    print(pathlib.Path(os.environ['TS_TEST_RULESET']).read_text())\n"
             "elif sys.argv[1:] == ['-f', '-']:\n"
-            '    sys.stdin.read()\n'
+            "    with pathlib.Path(os.environ['TS_TEST_PLANS']).open('a') as output:\n"
+            "        output.write(sys.stdin.read() + '\\n')\n"
             'else:\n'
             '    sys.exit(19)\n'
         )
         fake.chmod(0o755)
         self.env = dict(os.environ, PATH=str(self.root) + ':' + os.environ['PATH'],
-                        TS_TEST_FAIL=str(self.fail_reads), TS_TEST_RULESET=str(self.snapshot))
+                        TS_TEST_FAIL=str(self.fail_reads), TS_TEST_RULESET=str(self.snapshot),
+                        TS_TEST_PLANS=str(self.plans))
 
     def set_upload(self, value):
+        self.replace_snapshot(ruleset(value))
+
+    def replace_snapshot(self, state):
         temporary = self.root / 'ruleset.next'
-        temporary.write_text(json.dumps(ruleset(value)))
+        temporary.write_text(json.dumps(state))
         temporary.replace(self.snapshot)
 
     def diagnostics(self):
@@ -111,7 +119,7 @@ class CollectorTests(unittest.TestCase):
         with log.open('w') as stderr:
             self.process = subprocess.Popen([
                 BINARY, 'watch', '--lan', 'lan', '--wan', 'wan', '--leases', '/dev/null',
-                '--neighbors', '/dev/null', '--database', str(self.database),
+                '--neighbors', str(self.neighbors), '--database', str(self.database),
                 '--runtime-file', str(self.runtime), '--timezone', 'UTC0',
                 '--interval', '1', '--commit-interval', '3', '--lock', str(self.root / 'lock')],
                 env=self.env, stdout=subprocess.DEVNULL, stderr=stderr)
@@ -158,6 +166,65 @@ class CollectorTests(unittest.TestCase):
         neighbors.write_text('172.18.1.2 dev lan lladdr 02:00:00:00:00:03 REACHABLE\n')
         device, = self.cli(*args)['devices']
         self.assertEqual((device['id'], device['mac'], device['label']), (identity, '02:00:00:00:00:03', 'Container'))
+
+    def test_watch_detects_rule_order_but_ignores_counter_and_map_order(self):
+        """映射项顺序和数值变化不刷新规则, 链内规则换序后重新同步."""
+        def change(value, reverse_objects=False, reverse_rules=False):
+            state = ruleset(value)
+            items = state['nftables']
+            bindings = [['192.0.2.2', DEVICE_UP], ['192.0.2.3', DEVICE_UP]]
+            items[4]['map']['elem'] = bindings
+            if reverse_objects:
+                bindings.reverse()
+                items.reverse()
+            for name in (['total_down', 'total_up'] if reverse_rules else ['total_up', 'total_down']):
+                items.append({'rule': dict(family='inet', table='traffic_stats', chain='forward',
+                                           expr=[{'counter': {'name': name}}])})
+            items.append({'flowtable': {'family': 'inet', 'table': 'fw4'}})
+            self.replace_snapshot(state)
+
+        change(1000)
+        self.start()
+        change(1030, reverse_objects=True)
+        self.wait_for(lambda: self.state()['total_up']['bytes'] == '1030', 'new counters')
+        self.assertEqual(self.plans.read_text().count('flush chain inet traffic_stats forward'), 1)
+        change(1050, reverse_rules=True)
+        self.wait_for(lambda: self.state()['total_up']['bytes'] == '1050', 'new order')
+        self.assertEqual(self.plans.read_text().count('flush chain inet traffic_stats forward'), 2)
+        self.assertEqual(self.diagnostics().count('Flowtables are present'), 1)
+        self.stop()
+        self.assertEqual(self.durable_usage(), 50)
+
+    def test_watch_reloads_names_without_changing_the_account(self):
+        """采集中规则损坏时保留旧映射, 原子替换后刷新名称和 MAC, 继续沿用 UUID."""
+        path = self.root / 'devices.json'
+        identity = 'a' * 32
+
+        def write(name):
+            temp = path.with_suffix('.tmp')
+            temp.write_text(json.dumps([dict(id=identity, name=name, ip='192.0.2.2')]) if name else '{')
+            temp.replace(path)
+
+        def device():
+            return self.state()['devices'][0]
+
+        self.neighbors.write_text('192.0.2.2 dev lan lladdr 02:00:00:00:00:02 REACHABLE\n')
+        write('First')
+        self.start()
+        self.assertEqual(device()['id'], identity)
+        write(None)
+        self.wait_for(lambda: 'keeping previous rules' in self.diagnostics(), 'rule read failure')
+        self.assertEqual(device()['label'], 'First')
+        self.neighbors.write_text('192.0.2.2 dev lan lladdr 02:00:00:00:00:03 REACHABLE\n')
+        write('Second')
+        self.wait_for(lambda: device()['label'] == 'Second', 'rule recovery')
+        self.assertEqual((device()['id'], device()['mac']), (identity, '02:00:00:00:00:03'))
+        self.assertTrue(self.state()['sampling_ok'])
+        self.assertEqual(self.plans.read_text().count('flush chain inet traffic_stats forward'), 1)
+        self.stop()
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute('SELECT id,mac,label FROM devices').fetchall(),
+                             [(identity, '02:00:00:00:00:03', 'Second')])
 
     def test_crash_recovery_exactly_once_and_history_queries(self):
         self.start()

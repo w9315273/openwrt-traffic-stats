@@ -1,17 +1,16 @@
 BUILD_DIR ?= .local/build
 PYTHON ?= python3
+CARGO ?= cargo
+CARGO_TARGET_DIR ?= .local/traffic-accounting
 TEST_TMP_DIR := $(abspath .local/tmp)
-PYTHON_SOURCES := $(wildcard src/traffic_stats/*.py)
+RUST_ARGS := --manifest-path rust/Cargo.toml --target-dir $(CARGO_TARGET_DIR) --locked
 
 .PHONY: all clean test test-backend test-frontend
-all:
-	mkdir -p $(BUILD_DIR)/traffic_stats
-	cp $(PYTHON_SOURCES) $(BUILD_DIR)/traffic_stats/
-	cp src/traffic-statsd src/traffic-stats-rpc src/traffic-stats.uc $(BUILD_DIR)/
-	chmod 755 $(BUILD_DIR)/traffic-statsd $(BUILD_DIR)/traffic-stats-rpc $(BUILD_DIR)/traffic-stats.uc
-
-$(BUILD_DIR):
-	mkdir -p $@
+# test-backend 导出的 TMPDIR 会传给编译步骤, 首次构建前就要创建.
+all: | $(TEST_TMP_DIR)
+	$(CARGO) build $(RUST_ARGS) -p traffic-stats
+	mkdir -p $(BUILD_DIR)
+	cp $(CARGO_TARGET_DIR)/debug/traffic-statsd $(CARGO_TARGET_DIR)/debug/traffic-stats-rpc $(BUILD_DIR)/
 
 clean:
 	rm -rf $(BUILD_DIR)
@@ -25,11 +24,13 @@ test: test-backend test-frontend
 test-backend: export TMPDIR := $(TEST_TMP_DIR)
 test-backend test-frontend: export PYTHONDONTWRITEBYTECODE := 1
 
-test-backend: all | $(TEST_TMP_DIR)
-	@$(PYTHON) tests/run-python.py --label '后端' discover tests/backend --pattern 'test_python_*.py'
+test-backend: all
+	TZ=UTC0 $(CARGO) test $(RUST_ARGS) --workspace
+	@$(PYTHON) tests/run-python.py --label '启动脚本' file tests/backend/test_init.py
 	@$(PYTHON) tests/run-python.py --label '命令行' file tests/backend/test_cli.py $(BUILD_DIR)/traffic-statsd
 	@$(PYTHON) tests/run-python.py --label '采集器' file tests/backend/test_collector.py $(BUILD_DIR)/traffic-statsd
+	@$(PYTHON) tests/run-python.py --label '新旧后端兼容' file tests/backend/test_compat.py $(BUILD_DIR)/traffic-statsd
 	@$(PYTHON) tests/run-python.py --label 'RPC ' file tests/backend/test_rpc.py $(BUILD_DIR)/traffic-stats-rpc
 
 test-frontend: | $(TEST_TMP_DIR)
-	@$(PYTHON) tests/run-python.py --label '浏览器' discover tests/frontend
+	@$(PYTHON) tests/run-python.py --label '前端' discover tests/frontend
