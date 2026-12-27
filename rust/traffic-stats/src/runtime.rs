@@ -125,7 +125,7 @@ pub fn date(value: &str) -> Result<chrono::NaiveDate> {
 
 pub fn local(stamp: i64) -> Result<libc::tm> {
     let mut tm = std::mem::MaybeUninit::uninit();
-    // 目标平台 x86_64 的 time_t 为 64 位. 只在成功时读取 tm.
+    // x86_64 和 AArch64 的 time_t 均为 64 位. 只在成功时读取 tm.
     unsafe {
         ensure!(
             !libc::localtime_r(&raw const stamp, tm.as_mut_ptr()).is_null(),
