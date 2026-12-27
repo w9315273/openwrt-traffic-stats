@@ -11,7 +11,7 @@ var callStatus = rpc.declare({
 });
 var callHistory = rpc.declare({
 	object: 'traffic-stats', method: 'history',
-	params: [ 'resolution', 'from', 'to', 'counter', 'limit' ],
+	params: [ 'resolution', 'from', 'to', 'counter', 'limit', 'include_events' ],
 	expect: { '': {} }, reject: true
 });
 var callContainers = rpc.declare({
@@ -248,7 +248,12 @@ return baseclass.extend({
 	status: function() { return callStatus().then(unwrap); },
 	containers: function() { return callContainers().then(unwrap); },
 	history: function(resolution, from, to, counter) {
-		return callHistory(resolution, from, to, counter, 1000).then(unwrap);
+		return callHistory(resolution, from, to, counter, 1000, false).then(function(reply) {
+			// 先升级 LuCI 时, 旧后端会拒绝新增参数. 用原参数重试一次.
+			if (reply && reply.error === 'invalid_request')
+				return callHistory(resolution, from, to, counter, 1000);
+			return reply;
+		}).then(unwrap);
 	},
 	service: function(action) { return callService(action).then(unwrap); },
 	errorMessage: errorMessage,

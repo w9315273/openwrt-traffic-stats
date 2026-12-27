@@ -161,6 +161,7 @@ fn execute(mut args: Args) -> Result<bool> {
                 args.to.as_deref().context("Missing --to")?,
                 args.counter.as_deref(),
                 args.limit,
+                true,
             )?;
             println!("{history}");
             return Ok(true);

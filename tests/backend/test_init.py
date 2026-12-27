@@ -1,44 +1,12 @@
-"""验证网络配置兼容旧版单设备选项并校验多设备列表."""
+"""用模拟的 UCI 和 procd 验证安装包中的启动脚本."""
 from pathlib import Path
 import subprocess
-import sys
 import unittest
-from unittest.mock import patch
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tests/reference'))
-from traffic_stats import config
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class InterfaceConfigTests(unittest.TestCase):
-    def load(self, values):
-        with patch.object(config, 'package', side_effect=[{'main': values}, {}]):
-            return config.load_configuration()
-
-    def test_legacy_and_plural_precedence(self):
-        legacy = self.load({'enabled': '1', 'lan_device': 'br-lan', 'wan_device': 'wan'})
-        self.assertEqual(legacy['lan_devices'], ['br-lan'])
-        self.assertEqual(legacy['wan_devices'], ['wan'])
-        current = self.load({'enabled': '1', 'lan_devices': ['br-guest', 'br-iot', 'br-guest'],
-                             'wan_devices': ['pppoe-wan', 'wwan0'], 'lan_device': 'old'})
-        self.assertEqual(current['lan_devices'], ['br-guest', 'br-iot'])
-        self.assertEqual(current['wan_devices'], ['pppoe-wan', 'wwan0'])
-
-    def test_empty_disabled_valid_but_enabled_invalid(self):
-        self.assertEqual(self.load({'lan_devices': '', 'wan_devices': []})['lan_devices'], [])
-        with self.assertRaises(ValueError):
-            self.load({'enabled': '1', 'lan_devices': [], 'wan_devices': ['wan']})
-        with self.assertRaises(ValueError):
-            self.load({'enabled': '1'})
-
-    def test_overlaps_and_invalid_device_lists_rejected(self):
-        with self.assertRaises(ValueError):
-            self.load({'lan_devices': ['br-lan', 'eth2'], 'wan_devices': ['eth2']})
-        for value in (['bad name'], ['eth0;reboot'], ['x' * 16], [7], {}, 5):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                self.load({'lan_devices': value})
-
     def init(self, setup):
         source = r'''
 . "$1"

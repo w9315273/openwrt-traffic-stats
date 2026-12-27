@@ -42,13 +42,21 @@ fn advance(input: &mut SampleInput, elapsed: i64, bytes: u64, packets: u64) {
 }
 
 #[test]
-fn full_width_counters_split_by_cumulative_floor() {
+fn full_width_counters_split_across_midnight_by_cumulative_floor() {
     let mut data = input(1 << 63, 1 << 63);
-    data.wall_ms = half_hour_at(WALL).unwrap().end_ms - 1001;
+    // 按运行环境的本地午夜跨日, 不修改其他并行测试共享的 TZ.
+    let today = half_hour_at(WALL).unwrap().day;
+    let tomorrow = (1..=50)
+        .map(|n| half_hour_at(WALL + n * 1_800_000).unwrap())
+        .find(|slot| slot.day != today)
+        .unwrap();
+    data.wall_ms = tomorrow.start * 1000 - 1001;
     advance(&mut data, 3003, MAX_DELTA, MAX_DELTA - 1);
     let sample = build_sample(&data).unwrap();
     let rows = &sample.batch.rows;
     assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].day, today);
+    assert_eq!(rows[1].day, tomorrow.day);
     assert_eq!(rows[0].bytes, MAX_DELTA / 3);
     assert_eq!(rows[0].packets, (MAX_DELTA - 1) / 3);
     assert_eq!(rows[0].bytes + rows[1].bytes, MAX_DELTA);

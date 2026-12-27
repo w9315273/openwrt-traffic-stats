@@ -13,13 +13,53 @@ import tempfile
 import time
 import unittest
 
-from test_python_nft import fixture
-from test_python_polling import inventory, snapshot
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'reference'))
 from traffic_stats import discovery, nft, runtime, sample, store
 
 BINARY = str(Path(sys.argv.pop(1)).resolve())
+GENERATION = '12345678-1234-1234-1234-123456789abc'
 BASE = 1793836800
 DAY = '2026-11-05'
+
+
+def snapshot():
+    # 当前表用接口和 IP 联合定位设备, 升级时需沿用已有计数器的句柄.
+    table = {'family': 'inet', 'table': nft.TABLE}
+    entries = [{'table': {'family': 'inet', 'name': nft.TABLE, 'handle': 1,
+                          'comment': nft.OWNER_PREFIX + GENERATION}}]
+    for handle, name in enumerate(nft.CHAINS + nft.LOCAL_CHAINS, 2):
+        chain = dict(table, name=name, handle=handle)
+        if name in ('forward', 'input', 'output'):
+            chain.update(type='filter', hook=name, prio=10, policy='accept')
+        entries.append({'chain': chain})
+    for handle, name in enumerate(nft.MAPS, 10):
+        v4 = name.endswith('4')
+        device = 'd_020000000002_' + name[:-1]
+        elements = [[{'concat': ['lan', '192.0.2.2']}, device]] if v4 else []
+        entries.append({'map': dict(table, name=name, handle=handle, map='counter', elem=elements,
+                                    type=['ifname', 'ipv4_addr' if v4 else 'ipv6_addr'])})
+    names = (*nft.BASE_COUNTERS, 'd_020000000002_up', 'd_020000000002_down')
+    for handle, name in enumerate(sorted(names), 20):
+        entries.append({'counter': dict(table, name=name, handle=handle, bytes=0, packets=0)})
+    entries.append({'rule': dict(table, chain='forward', handle=50,
+                                 expr=[{'counter': {'name': 'total_up'}}], comment='{}')})
+    return {'nftables': entries}
+
+
+def legacy_snapshot():
+    # 旧版映射键只有 IP, 升级时应保留代次和已有的具名计数器.
+    table = {'family': 'inet', 'table': 'traffic_stats'}
+    entries = [
+        {'table': {'family': 'inet', 'name': 'traffic_stats', 'comment': nft.OWNER_PREFIX + GENERATION}},
+        {'chain': dict(table, name='forward', type='filter', hook='forward', prio=10, policy='accept')},
+        {'chain': dict(table, name='upload')}, {'chain': dict(table, name='download')},
+    ]
+    for name in nft.MAPS:
+        kind = 'ipv6_addr' if name.endswith('6') else 'ipv4_addr'
+        entries.append({'map': dict(table, name=name, type=kind, map='counter')})
+    for name in (*nft.BASE_COUNTERS, 'd_001122334455_up', 'd_001122334455_down'):
+        entries.append({'counter': dict(table, name=name, packets=1, bytes=nft.UINT64_MAX)})
+    return {'nftables': entries}
 
 
 class CompatibilityTests(unittest.TestCase):
@@ -46,7 +86,7 @@ class CompatibilityTests(unittest.TestCase):
             '  *) exit 1;;\n'
             'esac\n')
         fake.chmod(0o700)
-        self.ruleset.write_text(json.dumps(snapshot(inventory())))
+        self.ruleset.write_text(json.dumps(snapshot()))
         (self.root / 'devices.json').write_text('[]\n')
 
     def invoke(self, *args, success=True):
@@ -72,7 +112,7 @@ class CompatibilityTests(unittest.TestCase):
             '192.0.2.4 dev lan lladdr 02:00:00:00:00:05 FAILED\n')
         self.leases.write_text('0 02:00:00:00:00:02 192.0.2.2 laptop *\n'
                                '0 02:00:00:00:00:08 192.0.2.8 unknown *\n')
-        for document in (fixture(), snapshot(inventory())):
+        for document in (legacy_snapshot(), snapshot()):
             document['nftables'].append({'flowtable': {'name': 'offload'}})
             self.ruleset.write_text(json.dumps(document))
             state = nft.parse(document)
@@ -91,7 +131,7 @@ class CompatibilityTests(unittest.TestCase):
 
     def test_malformed_owned_tables_never_authorize_changes(self):
         """结构异常, 计数器缺半或混用映射格式时不提交 nft 事务."""
-        original = fixture()['nftables']
+        original = legacy_snapshot()['nftables']
         for change in ['duplicate', 'unpaired', 'priority', 'mixed', 'unknown', 'overflow']:
             with self.subTest(change=change):
                 data = copy.deepcopy(original)
@@ -113,7 +153,7 @@ class CompatibilityTests(unittest.TestCase):
 
     def test_counter_overflow_is_reported_separately_for_bytes_and_packets(self):
         """计数之和超出 u64 时只将对应的核对结果标记为未知."""
-        document = snapshot(inventory())
+        document = snapshot()
         for item in document['nftables']:
             counter = item.get('counter', {})
             if counter.get('name') in ('unknown_up', 'd_020000000002_up'):
@@ -129,7 +169,7 @@ class CompatibilityTests(unittest.TestCase):
     def test_python_to_rust_and_back_no_replayed_bytes(self):
         """交替使用两版写入者, 逐表比对检查点, 用量和恢复事件."""
         oracle = self.root / 'expected.db'
-        current = snapshot(inventory())
+        current = snapshot()
         self.ruleset.write_text(json.dumps(current))
         observed = discovery.Inventory()
         previous = {}

@@ -35,6 +35,7 @@ pub fn query(
     to: &str,
     counter: Option<&str>,
     limit: usize,
+    include_events: bool,
 ) -> Result<Value> {
     ensure!(
         runtime::date(from)? <= runtime::date(to)?
@@ -97,20 +98,27 @@ pub fn query(
         }
     }
     let last = metadata(&tx, "last_commit_ms")?.unwrap_or(0);
-    let events = tx
-        .prepare("SELECT wall_ms,kind,counter,detail FROM events ORDER BY id DESC LIMIT 100")?
-        .query_map([], |r| {
-            Ok(
-                json!({"wall_ms":r.get::<_,i64>(0)?,"kind":r.get::<_,String>(1)?,
-            "counter":r.get::<_,String>(2)?,"detail":r.get::<_,String>(3)?}),
-            )
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut data = json!({"resolution":resolution,"from":from,"to":to,"pending_included":false,
+                          "truncated":truncated,"last_commit_ms":last});
+    data["rows"] = Value::Array(rows);
+    // LuCI 一次加载会查询多组用量, 无需为每组重复读取相同的全局事件.
+    if include_events {
+        let events = tx
+            .prepare("SELECT wall_ms,kind,counter,detail FROM events ORDER BY id DESC LIMIT 100")?
+            .query_map([], |r| {
+                Ok(json!({
+                    "wall_ms": r.get::<_, i64>(0)?,
+                    "kind": r.get::<_, String>(1)?,
+                    "counter": r.get::<_, String>(2)?,
+                    "detail": r.get::<_, String>(3)?
+                }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        data["events"] = Value::Array(events);
+        data["events_scope"] = json!("latest");
+    }
     tx.commit()?;
-    Ok(
-        json!({"rows":rows,"resolution":resolution,"from":from,"to":to,"pending_included":false,
-       "truncated":truncated,"last_commit_ms":last,"events":events,"events_scope":"latest"}),
-    )
+    Ok(data)
 }
 
 pub fn devices(path: &Path) -> Result<(Vec<Value>, bool)> {

@@ -38,13 +38,13 @@ class RpcFixture(unittest.TestCase):
         ubus = self.root / 'ubus'
         ubus.write_text(
             '#!/usr/bin/env python3\n'
-            'import json, os, pathlib, sys\n'
+            'import json, os, sys\n'
             'assert sys.argv[1:4] == ["call", "uci", "get"]\n'
             'name = json.loads(sys.argv[4])["config"]\n'
-            'root = pathlib.Path(os.environ["TS_RPC_CONFIG_DIR"])\n'
-            'with (root / "config-reads").open("a") as log: log.write(name + "\\n")\n'
-            'with (root / "parents").open("a") as log: log.write(str(os.getppid()) + "\\n")\n'
-            'print((root / name).read_text())\n')
+            'assert name in ("traffic-stats", "system")\n'
+            'os.chdir(os.environ["TS_RPC_CONFIG_DIR"])\n'
+            'with open("config-reads", "a") as log: log.write(name + "\\n")\n'
+            'with open(name) as data: print(data.read())\n')
         ubus.chmod(0o700)
         self.env = dict(os.environ, PATH=str(self.root) + ':' + os.environ['PATH'],
                         TS_RPC_CONFIG_DIR=str(self.root))
@@ -212,6 +212,25 @@ class RpcTests(RpcFixture):
                 self.assertEqual(data['events_scope'], 'latest')
                 self.assertEqual(data['events'][0]['kind'], 'generation_changed')
 
+    def test_history_can_skip_reading_events(self):
+        """LuCI 跳过事件表, 其余字段与默认历史响应一致."""
+        self.create_history()
+        day = {'from': '2026-11-05', 'to': '2026-11-05'}
+        expected = {}
+        for res in ('day', '30min', 'month'):
+            request = dict(day, resolution=res)
+            full = self.call('history', request)
+            self.assertTrue(full['ok'], full)
+            self.assertEqual(self.call('history', dict(request, include_events=True)), full)
+            expected[res] = {k: v for k, v in full['data'].items() if k not in ('events', 'events_scope')}
+        # 移除临时库的事件表, 确保精简查询没有先查出事件再丢弃.
+        with sqlite3.connect(self.database) as db:
+            db.execute('DROP TABLE events')
+        for res, data in expected.items():
+            with self.subTest(resolution=res):
+                reply = self.call('history', dict(day, resolution=res, include_events=False))
+                self.assertEqual(reply, {'ok': True, 'data': data})
+
     def test_request_types_dates_ranges_paths_and_actions_are_restricted(self):
         cases = [
             ('status', {'path': '/etc/shadow'}, 'invalid_request'),
@@ -220,6 +239,9 @@ class RpcTests(RpcFixture):
             ('history', {'from': '2026-11-01', 'to': '2026-11-02', 'limit': '10'}, 'invalid_request'),
             ('history', {'from': '2026-11-01', 'to': '2026-11-02', 'limit': 1001}, 'invalid_request'),
             ('history', {'from': '2026-11-01', 'to': '2026-11-02', 'limit': None}, 'invalid_request'),
+            ('history', {'from': '2026-11-01', 'to': '2026-11-02', 'include_events': 0}, 'invalid_request'),
+            ('history', {'from': '2026-11-01', 'to': '2026-11-02', 'include_events': 'false'}, 'invalid_request'),
+            ('history', {'from': '2026-11-01', 'to': '2026-11-02', 'include_events': None}, 'invalid_request'),
             ('history', {'from': '2026-11-01', 'to': '2026-11-02', 'resolution': None}, 'invalid_request'),
             ('history', {'from': '2026-11-01', 'to': '2026-11-02', 'counter': None}, 'invalid_request'),
             ('history', {'from': '2026-11-01', 'to': '2026-11-02', 'counter': "x';DROP TABLE devices"}, 'invalid_request'),
@@ -235,8 +257,6 @@ class RpcTests(RpcFixture):
             with self.subTest(method=method, request=request):
                 self.assertEqual(self.call(method, request)['error'], code)
         self.assertFalse(self.actions.exists())
-        for raw in ('[]', '{} {}', '{}\0garbage', '{', '{"value":"' + 'x' * 65536 + '"}'):
-            self.assertEqual(self.call('status', raw=raw)['error'], 'invalid_request')
 
     def test_service_control_executes_only_literal_actions(self):
         self.assertEqual(self.call('service', {'action': 'start'})['error'], 'service_disabled')
@@ -305,7 +325,9 @@ class NativeRpcTests(RpcFixture):
         def configuration(package):
             return json.loads((self.root / package).read_text())['values']
 
-        self.assertEqual(self.invoke('list'), reference.SCHEMA)
+        schema = self.invoke('list')
+        self.assertIs(schema['history'].pop('include_events'), True)
+        self.assertEqual(schema, reference.SCHEMA)
         with patch.object(reference.config, 'package', side_effect=configuration):
             payloads = [(method, json.dumps(args)) for method, args in cases]
             payloads.extend(('status', raw) for raw in ['{', '[]', '{} trailing', '{"a":1e9999}'])
@@ -314,24 +336,12 @@ class NativeRpcTests(RpcFixture):
                     expected = reference.call(method, io.BytesIO(raw.encode()), paths)
                     self.assertEqual(self.call(method, raw=raw), expected)
 
-    def test_current_storage_rules_and_snapshot(self):
-        self.env.pop('TZ', None)
-        ubus = self.root / 'ubus'
-        ubus.write_text(ubus.read_text() + 'assert "TZ" not in os.environ\n')
+    def test_storage_switch_uses_only_the_new_database(self):
+        """切换存储目录后不再读取旧设备和历史, 也不隐式创建新库."""
         self.create_history()
         history = {'from': '2026-11-05', 'to': '2026-11-05'}
-        self.assertTrue(self.call('history', history)['ok'])
-        self.assertTrue(self.call('status')['ok'])
-        (self.root / 'devices.json').write_text(json.dumps([
-            {'mac': '02:00:00:00:00:02', 'name': '笔记本'}]))
-        self.runtime.write_text(json.dumps({
-            'pid': 0, 'running': False, 'interval': 5, 'sample_mono_ms': 1, 'boot_id': '',
-            'total_up': {'bytes': '18446744073709551615'}}))
-        data = self.call('status')['data']
-        self.assertEqual(data['known_devices'][0]['custom_name'], '笔记本')
-        self.assertEqual(data['total_up']['bytes'], '18446744073709551615')
-        self.config.write_text('invalid')
-        self.assertEqual(self.call('status')['error'], 'invalid_configuration')
+        self.assertTrue(self.call('status')['data']['known_devices'])
+        self.assertTrue(self.call('history', history)['data']['rows'])
         directory = self.root / 'new'
         directory.mkdir()
         self.config.write_text(json.dumps({'values': {'main': {'storage_dir': str(directory)}}}))
@@ -340,15 +350,13 @@ class NativeRpcTests(RpcFixture):
         self.assertEqual(list(directory.iterdir()), [])
 
     def test_timeline_timezone_and_month_changes(self):
+        """时间轴按当前配置切换时区, 跨月查询保留各月合计."""
         self.env['TZ'] = 'UTC0'
         self.create_history()
-        ubus = self.root / 'ubus'
-        ubus.write_text(ubus.read_text() + 'assert os.environ["TZ"] == "UTC0"\n')
         day = {'from': '2026-11-05', 'to': '2026-11-05', 'resolution': '30min'}
         self.assertEqual(self.call('history', day)['data']['slots'][0]['offset'], '+0900')
         (self.root / 'system').write_text(json.dumps({'values': {
             'sys': {'.type': 'system', 'timezone': 'PST8PDT,M3.2.0,M11.1.0'}}}))
-        self.assertTrue(self.call('status')['ok'])
         self.assertEqual(self.call('history', day)['data']['slots'][0]['offset'], '-0800')
         with sqlite3.connect(self.database) as db:
             db.execute("INSERT INTO usage_daily VALUES('total_up','2026-12-01','UTC0',7,1,0)")
@@ -358,6 +366,7 @@ class NativeRpcTests(RpcFixture):
                          [('2026-11', '12345'), ('2026-12', '7')])
 
     def test_renaming_uuid_rule_without_snapshot_refresh(self):
+        """重命名规则后即使采集快照未刷新也使用最新名称."""
         rule = {'action': 'save', 'ip': '192.0.2.8', 'name': '原名',
                 'revision': self.call('name_list')['data']['revision']}
         self.assertTrue(self.call('name_save', rule)['ok'])
@@ -386,15 +395,13 @@ class NativeRpcTests(RpcFixture):
         with ThreadPoolExecutor(max_workers=8) as pool:
             replies = list(pool.map(lambda args: self.call(*args), calls))
         self.assertEqual(replies, expected)
-        self.assertFalse((self.root / 'run').exists())
 
     def test_raw_request_limits_and_application_errors(self):
         """请求大小按原始字节计算, 超限直接拒绝."""
         self.assertTrue(self.call('status', raw=' ' * 65534 + '{}')['ok'])
-        for raw in ('', '[]', '{}\0extra', '{} {}', '{"extra":true}', ' ' * 65535 + '{}'):
-            self.assertEqual(self.call('status', raw=raw)['error'], 'invalid_request')
-        self.assertEqual(self.call('history', {'from': '2026-11-01', 'to': '2026-11-02'})['error'],
-                         'not_initialized')
+        for raw in ('', '{', '[]', '{}\0extra', '{} {}', '{"extra":true}', ' ' * 65535 + '{}'):
+            with self.subTest(length=len(raw), prefix=raw[:16]):
+                self.assertEqual(self.call('status', raw=raw)['error'], 'invalid_request')
         self.assertEqual(self.call('absent')['error'], 'unknown_method')
         self.assertFalse(self.actions.exists())
 

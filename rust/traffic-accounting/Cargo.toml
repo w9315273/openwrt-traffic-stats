@@ -9,6 +9,3 @@ publish = false
 indexmap = { version = "2", features = ["serde"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
-
-[dev-dependencies]
-serde_json = "1"

@@ -360,7 +360,6 @@ dependencies = [
  "indexmap",
  "libc",
  "serde",
- "serde_json",
 ]
 
 [[package]]

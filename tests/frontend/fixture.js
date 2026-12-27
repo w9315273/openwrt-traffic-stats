@@ -29,9 +29,11 @@ window.L = {
     hasViewPermission: () => true
 };
 window.rpc = {
-    declare: ({ method }) => async (...args) => {
-        if (window.rpcHandlers && window.rpcHandlers[method])
-            return { ok: true, data: await window.rpcHandlers[method](...args) };
+    declare: ({ method, params = [] }) => async (...args) => {
+        if (window.rpcHandlers && window.rpcHandlers[method]) {
+            const request = Object.fromEntries(params.slice(0, args.length).map((name, index) => [name, args[index]]));
+            return window.rpcHandlers[method](request);
+        }
         if (method === 'status') return { ok: true, data: window.statusData };
         throw new Error('Unexpected RPC method: ' + method);
     }

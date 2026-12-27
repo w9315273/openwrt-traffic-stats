@@ -58,7 +58,7 @@ fn batch(name: &str, n: i64, bytes: u64, ms: i64) -> Batch {
 }
 
 fn rows(path: &Path) -> Vec<Value> {
-    query(path, "30min", "2026-11-01", "2026-12-31", None, 100).unwrap()["rows"]
+    query(path, "30min", "2026-11-01", "2026-12-31", None, 100, true).unwrap()["rows"]
         .as_array()
         .unwrap()
         .clone()
@@ -117,7 +117,16 @@ fn failed_flush_preserves_the_entire_pending_transaction() {
     db.flush(data.sample_wall_ms, false).unwrap();
     db.flush(data.sample_wall_ms, false).unwrap();
     assert_eq!(rows(&tmp.file())[0]["bytes"], "17");
-    let saved = query(&tmp.file(), "day", "2026-11-05", "2026-11-05", None, 5).unwrap();
+    let saved = query(
+        &tmp.file(),
+        "day",
+        "2026-11-05",
+        "2026-11-05",
+        None,
+        5,
+        true,
+    )
+    .unwrap();
     assert_eq!(saved["events"].as_array().unwrap().len(), 1);
     assert_eq!(saved["events"][0]["kind"], "time_uncertain");
 }
@@ -230,7 +239,16 @@ fn month_totals_remain_exact_across_multiple_maximum_days() {
             )
             .unwrap();
     }
-    let saved = query(&tmp.file(), "month", "2026-11-01", "2026-11-30", None, 5).unwrap();
+    let saved = query(
+        &tmp.file(),
+        "month",
+        "2026-11-01",
+        "2026-11-30",
+        None,
+        5,
+        true,
+    )
+    .unwrap();
     let row = &saved["rows"][0];
     let total = (3 * i128::from(i64::MAX)).to_string();
     assert_eq!(row["bytes"], total);

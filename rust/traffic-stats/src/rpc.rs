@@ -14,7 +14,7 @@ const MAX_RESPONSE: usize = 240 * 1024;
 
 pub fn schema() -> Value {
     json!({"status":{},"containers":{},
-        "history":{"resolution":"","from":"","to":"","counter":"","limit":0},
+        "history":{"resolution":"","from":"","to":"","counter":"","limit":0,"include_events":true},
         "service":{"action":""},"name_list":{},
         "name_save":{"action":"","section":"","name":"","mac":"","ip":"","revision":""}})
 }
@@ -187,6 +187,12 @@ fn history(config: &Config, request: &Value) -> Value {
     else {
         return invalid("History limit must be an integer from 1 to 1000.");
     };
+    let Some(include_events) = request
+        .get("include_events")
+        .map_or(Some(true), Value::as_bool)
+    else {
+        return invalid("include_events must be a boolean.");
+    };
     match fs::metadata(&config.database) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             return failure(
@@ -215,6 +221,7 @@ fn history(config: &Config, request: &Value) -> Value {
         to,
         (!counter.is_empty()).then_some(counter),
         limit as usize,
+        include_events,
     )
     .and_then(|mut data| {
         if res == "30min" {
