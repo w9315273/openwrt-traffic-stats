@@ -13,25 +13,16 @@ permissions:
 env:
   TRAFFIC_STATS_EXTERNAL_RUST: "1"
   RUSTUP_TOOLCHAIN: "1.93.1"
-  TARGET: x86
-  SUBTARGET: '64'
-  PKG_DIR_NAME: luci-app-traffic-stats
 
 jobs:
-  regression:
-    name: 回归测试
-    uses: ./.github/workflows/regression.yml
-
-  build:
-    needs: regression
+  # 一次确定版本, 避免构建期间上游发布新版导致三个架构使用不同的 SDK.
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    permissions:
-      contents: write
-    defaults:
-      run:
-        shell: bash
-
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      apk_version: ${{ steps.package.outputs.apk_version }}
+      release: ${{ steps.openwrt.outputs.release }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
@@ -39,6 +30,7 @@ jobs:
           persist-credentials: false
 
       - name: 检查包版本
+        id: package
         run: |
           set -euo pipefail
           python3 - <<'PYTHON'
@@ -66,23 +58,13 @@ jobs:
               if not run_number.isdigit():
                   raise SystemExit('Invalid workflow run number')
               version += '_pre' + run_number
-          with open(os.environ['GITHUB_ENV'], 'a') as environment:
-              environment.write(f'PACKAGE_VERSION={version}\n')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'version={version}\napk_version={version}-r{release}\n')
           print(f'Package version: {version}-r{release}')
           PYTHON
 
-      - name: 安装构建依赖
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential clang flex bison g++ gawk \
-            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
-            python3 python3-setuptools rsync swig unzip zlib1g-dev file curl zstd jq
-
-      - name: 准备 x86_64 Rust 交叉编译环境
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update --target x86_64-unknown-linux-musl
-
       - name: 确定 OpenWrt 稳定版 SDK
-        id: sdk
+        id: openwrt
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -96,7 +78,57 @@ jobs:
               | sort -V | tail -n 1
           )
           [[ -n "$RELEASE" ]] || { echo '::error::No stable OpenWrt 25.12 release found'; exit 1; }
-          BASE="https://downloads.openwrt.org/releases/${RELEASE}/targets/${TARGET}/${SUBTARGET}"
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          echo "OpenWrt SDK: ${RELEASE}" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: prepare
+    name: 构建 ${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86/64
+            rust: x86_64-unknown-linux-musl
+          - arch: aarch64_cortex-a53
+            target: mediatek/filogic
+            rust: aarch64-unknown-linux-musl
+          - arch: aarch64_generic
+            target: rockchip/armv8
+            rust: aarch64-unknown-linux-musl
+    env:
+      PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
+      PACKAGE_ARCH: ${{ matrix.arch }}
+      RELEASE: ${{ needs.prepare.outputs.release }}
+      TARGET: ${{ matrix.target }}
+      RUST_TARGET: ${{ matrix.rust }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 安装构建依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+            python3 python3-setuptools rsync swig unzip zlib1g-dev file curl zstd jq
+
+      - name: 准备 Rust 交叉编译环境
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update --target "$RUST_TARGET"
+
+      - name: 获取目标 SDK 校验值
+        id: sdk
+        run: |
+          set -euo pipefail
+          BASE="https://downloads.openwrt.org/releases/${RELEASE}/targets/${TARGET}"
           SDK_CACHE="${RUNNER_TEMP}/traffic-stats-sdk-download"
           mkdir -p "$SDK_CACHE"
           curl -fSL --retry 3 "$BASE/sha256sums" -o "$RUNNER_TEMP/traffic-stats-sdk-sha256sums"
@@ -107,16 +139,17 @@ jobs:
           SDK_SHA=$(awk -v name="$SDK_TARBALL" '{ file=$2; sub(/^\*/, "", file); if (file == name) print $1 }' "$RUNNER_TEMP/traffic-stats-sdk-sha256sums")
           [[ "$SDK_SHA" =~ ^[0-9a-f]{64}$ ]]
           echo "sha256=$SDK_SHA" >> "$GITHUB_OUTPUT"
-          echo "SDK_URL=$BASE/$SDK_TARBALL" >> "$GITHUB_ENV"
-          echo "SDK_TARBALL=$SDK_TARBALL" >> "$GITHUB_ENV"
-          echo "SDK_SHA=$SDK_SHA" >> "$GITHUB_ENV"
-          echo "OpenWrt SDK: ${RELEASE}" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "SDK_URL=$BASE/$SDK_TARBALL"
+            echo "SDK_TARBALL=$SDK_TARBALL"
+            echo "SDK_SHA=$SDK_SHA"
+          } >> "$GITHUB_ENV"
 
       - name: 缓存 SDK 压缩包
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/traffic-stats-sdk-download
-          key: traffic-stats-sdk-v1-${{ runner.os }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-${{ steps.sdk.outputs.sha256 }}
+          key: traffic-stats-sdk-v1-${{ runner.os }}-${{ matrix.arch }}-${{ steps.sdk.outputs.sha256 }}
 
       - name: 校验并解压 SDK
         run: |
@@ -143,25 +176,20 @@ jobs:
           restore-keys: |
             traffic-stats-dl-v1-${{ runner.os }}-${{ steps.sdk.outputs.sha256 }}-
 
-      - name: 构建后端、前端和翻译包
+      - name: 构建目标软件包
         run: |
           set -euo pipefail
           cd "$SDK_DIR"
           SOURCE_DIR="$GITHUB_WORKSPACE/.local/package-source"
-          mkdir -p "$SOURCE_DIR/openwrt" "package/$PKG_DIR_NAME"
+          mkdir -p "$SOURCE_DIR/openwrt"
           cp -R "$GITHUB_WORKSPACE/rust" "$SOURCE_DIR/"
           CARGO_HOME="$SDK_DIR/dl/cargo" cargo fetch --locked --manifest-path "$SOURCE_DIR/rust/Cargo.toml"
           cp -R "$GITHUB_WORKSPACE/openwrt/traffic-stats" "$SOURCE_DIR/openwrt/"
           ln -s "$SOURCE_DIR/openwrt/traffic-stats" package/traffic-stats
-          cp "$GITHUB_WORKSPACE/luci-app-traffic-stats/Makefile" "package/$PKG_DIR_NAME/"
-          cp -R "$GITHUB_WORKSPACE/luci-app-traffic-stats/htdocs" \
-            "$GITHUB_WORKSPACE/luci-app-traffic-stats/root" \
-            "$GITHUB_WORKSPACE/luci-app-traffic-stats/po" "package/$PKG_DIR_NAME/"
-          sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$PACKAGE_VERSION/" \
-            "$SOURCE_DIR/openwrt/traffic-stats/Makefile" "package/$PKG_DIR_NAME/Makefile"
+          sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$PACKAGE_VERSION/" package/traffic-stats/Makefile
           ./scripts/feeds update -a
           # SDK 已提供运行时依赖 nftables-json 的配置, 无需为它重新打包全部内核模块.
-          ./scripts/feeds install luci-base libsqlite3
+          ./scripts/feeds install libsqlite3
 
           touch .config
           sed -i -E '/^(# )?CONFIG_(ALL|ALL_KMODS|ALL_NONSHARED|LUCI_LANG_[A-Za-z0-9_]+|PACKAGE_traffic-stats|PACKAGE_luci-app-traffic-stats|PACKAGE_luci-i18n-traffic-stats-[A-Za-z0-9_-]+)(=| is not set)/d' .config
@@ -169,12 +197,24 @@ jobs:
           CONFIG_ALL=n
           CONFIG_ALL_KMODS=n
           CONFIG_ALL_NONSHARED=n
-          CONFIG_PACKAGE_luci-app-traffic-stats=m
           CONFIG
+          # LuCI 和翻译包是 noarch, 只在 x86_64 上构建一次, 同时验证前端能自动选中后端.
+          build_package=traffic-stats
+          if [[ "$PACKAGE_ARCH" == x86_64 ]]; then
+            build_package=luci-app-traffic-stats
+            cp -R "$GITHUB_WORKSPACE/$build_package" package/
+            sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$PACKAGE_VERSION/" "package/$build_package/Makefile"
+            ./scripts/feeds install luci-base
+          fi
+          echo "CONFIG_PACKAGE_$build_package=m" >> .config
           # 使用 SDK 的语言别名, 例如 zh_Hans -> zh-cn.
-          python3 - <<'PYTHON'
+          python3 - "$build_package" <<'PYTHON'
           from pathlib import Path
-          import os, re
+          import os, re, sys
+          manifest = Path(os.environ['RUNNER_TEMP'], 'traffic-stats-packages')
+          if sys.argv[1] == 'traffic-stats':
+              manifest.write_text('traffic-stats\n')
+              sys.exit(0)
           luci = Path('feeds/luci/luci.mk').read_text()
           supported = set(re.findall(r'^LUCI_LANG\.([\w]+)\s*[:?+]?=', luci, re.M))
           aliases = dict(re.findall(r'^LUCI_LC_ALIAS\.([\w]+)\s*:?=\s*([\w-]+)', luci, re.M))
@@ -191,9 +231,8 @@ jobs:
                   package = 'luci-i18n-traffic-stats-' + aliases.get(lang, lang)
                   packages.append(package)
                   config.write(f'CONFIG_LUCI_LANG_{lang}=y\nCONFIG_PACKAGE_{package}=m\n')
-          Path(os.environ['RUNNER_TEMP'], 'traffic-stats-packages').write_text('\n'.join(packages) + '\n')
+          manifest.write_text('\n'.join(packages) + '\n')
           PYTHON
-          # 只选择前端, 验证后端能由依赖关系自动选中.
           make defconfig
           while IFS= read -r package; do
             grep -Eq "^CONFIG_PACKAGE_${package}=(y|m)$" .config || {
@@ -203,8 +242,7 @@ jobs:
               exit 1
             }
           done < "$RUNNER_TEMP/traffic-stats-packages"
-          # 前端依赖后端, 递归构建一次可同时生成两个包和翻译.
-          make "package/${PKG_DIR_NAME}/compile" -j"$(nproc)" V=sc
+          make "package/${build_package}/compile" -j"$(nproc)" V=sc
 
       - name: 整理安装包
         run: |
@@ -221,8 +259,8 @@ jobs:
             if [[ "$package" == "traffic-stats" ]]; then
               arch=$("$SDK_DIR/staging_dir/host/bin/apk" adbdump --allow-untrusted --format json "$file" |
                 jq -r '.info.arch | strings')
-              [[ "$arch" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || {
-                echo "::error::Missing or invalid architecture for ${package}"; exit 1
+              [[ "$arch" == "$PACKAGE_ARCH" ]] || {
+                echo "::error::Expected $PACKAGE_ARCH, got $arch"; exit 1
               }
               filename="${filename%.apk}-${arch}.apk"
             fi
@@ -230,7 +268,43 @@ jobs:
           done < "$RUNNER_TEMP/traffic-stats-packages"
 
       - name: 校验 APK 架构、运行时依赖和版本
-        run: python3 tests/verify-apk.py "$SDK_DIR/staging_dir/host/bin/apk" .local/dist "$PACKAGE_VERSION"
+        run: python3 tests/verify-apk.py "$SDK_DIR/staging_dir/host/bin/apk" .local/dist "$PACKAGE_VERSION" "$PACKAGE_ARCH"
+
+      - name: 上传各架构安装包
+        uses: actions/upload-artifact@v7
+        with:
+          name: traffic-stats-build-${{ matrix.arch }}
+          path: .local/dist/*.apk
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  assemble:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: 汇总各架构安装包
+        uses: actions/download-artifact@v8
+        with:
+          pattern: traffic-stats-build-*
+          merge-multiple: true
+          path: .local/dist
+
+      - name: 检查发布文件是否齐全
+        env:
+          APK_VERSION: ${{ needs.prepare.outputs.apk_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd .local/dist
+          for arch in x86_64 aarch64_cortex-a53 aarch64_generic; do
+            test -s "traffic-stats-$APK_VERSION-$arch.apk"
+          done
+          test -s "luci-app-traffic-stats-$APK_VERSION.apk"
+          test -s luci-i18n-traffic-stats-zh-cn-*.apk
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v7

@@ -34,7 +34,7 @@ define Package/traffic-stats
   CATEGORY:=Network
   SOURCE:=openwrt/traffic-stats
   TITLE:=Per-device traffic accounting with nftables
-  DEPENDS:=@x86_64 +libsqlite3 +libgcc +rpcd +ubus +uci +nftables-json
+  DEPENDS:=@(x86_64||aarch64) +libsqlite3 +libgcc +rpcd +ubus +uci +nftables-json
 endef
 
 define Package/traffic-stats/description
