@@ -4,7 +4,7 @@ TRAFFIC_STATS_SOURCE_DIR?=$(realpath $(TRAFFIC_STATS_PACKAGE_DIR)/../..)
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=traffic-stats
-PKG_VERSION:=1.1.0
+PKG_VERSION:=1.2.0
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-3.0-only
 RUST_SOURCE:=$(TRAFFIC_STATS_SOURCE_DIR)/rust
@@ -38,7 +38,7 @@ define Package/traffic-stats
 endef
 
 define Package/traffic-stats/description
-  Account for LAN to WAN IPv4 and IPv6 traffic by device, with SQLite
+  Track WAN interface usage and per-device IPv4 and IPv6 traffic, with SQLite
   history, persistent sampling checkpoints, a procd-managed collector
   and a native Rust rpcd plugin.
 endef

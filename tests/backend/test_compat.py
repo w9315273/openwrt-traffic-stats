@@ -101,7 +101,7 @@ class CompatibilityTests(unittest.TestCase):
                            '--database', self.path, '--retention', '0', *extra, success=success)
 
     def test_plan_and_status_match_for_mixed_lans_and_generations(self):
-        """同一旧表, 新表及多 LAN 观测生成相同的 nft 规则和计数报告."""
+        """升级旧表时保留设备映射与计数器, 将分类规则切换到 LAN 边界."""
         self.neighbors.write_text(
             '192.0.2.2 dev lan lladdr 02:00:00:00:00:02 REACHABLE\n'
             '192.0.2.2 dev guest lladdr 02:00:00:00:00:03 STALE\n'
@@ -126,13 +126,30 @@ class CompatibilityTests(unittest.TestCase):
                 result = self.invoke('plan', *(arg for lan in lans for arg in ('--lan', lan)),
                                      '--wan', 'wan', '--wan', 'wan2', '--neighbors', self.neighbors,
                                      '--leases', self.leases, '--ruleset', self.ruleset)
-                self.assertEqual(result, expected)
+                def mappings(plan):
+                    return [line for line in plan.splitlines() if
+                            line.split()[1] in ('map', 'element') or
+                            line.startswith('add counter inet traffic_stats d_')]
+
+                self.assertEqual(mappings(result), mappings(expected))
+                self.assertNotIn('delete table', result)
+                self.assertNotIn('delete counter', result)
+                self.assertIn('add counter inet traffic_stats lan_up', result)
+                self.assertIn('add counter inet traffic_stats lan_down', result)
+                self.assertIn('add chain inet traffic_stats lan_upload', result)
+                self.assertIn('add chain inet traffic_stats lan_download', result)
+                self.assertIn('ct direction original ct original ip daddr !=', result)
+                self.assertIn('ct direction reply ct original ip6 daddr !=', result)
+                self.assertIn('ct direction reply ct original ip saddr !=', result)
+                self.assertIn('ct direction original ct original ip6 saddr !=', result)
+                self.assertNotIn('singtun', result)
         self.assertFalse((self.root / 'nft.json.plan').exists())
 
     def test_malformed_owned_tables_never_authorize_changes(self):
         """结构异常, 计数器缺半或混用映射格式时不提交 nft 事务."""
         original = legacy_snapshot()['nftables']
-        for change in ['duplicate', 'unpaired', 'priority', 'mixed', 'unknown', 'overflow']:
+        for change in ['duplicate', 'unpaired', 'priority', 'mixed', 'unknown', 'overflow',
+                       'partial_lan', 'partial_classifier', 'wan_in_nft']:
             with self.subTest(change=change):
                 data = copy.deepcopy(original)
                 if change == 'duplicate':
@@ -145,6 +162,11 @@ class CompatibilityTests(unittest.TestCase):
                     data[4]['map']['type'] = ['ifname', 'ipv4_addr']
                 elif change == 'unknown':
                     data.append({'set': {'family': 'inet', 'table': 'traffic_stats', 'name': 'other'}})
+                elif change == 'partial_classifier':
+                    data.append({'chain': {'family': 'inet', 'table': 'traffic_stats', 'name': 'lan_upload'}})
+                elif change in ('partial_lan', 'wan_in_nft'):
+                    name = 'lan_up' if change == 'partial_lan' else 'wan_up'
+                    data.append({'counter': dict(data[-1]['counter'], name=name)})
                 else:
                     data[-1]['counter']['packets'] = 1 << 64
                 self.ruleset.write_text(json.dumps({'nftables': data}))

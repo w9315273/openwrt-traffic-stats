@@ -184,10 +184,6 @@ msgstr ""
 msgid "Example: My laptop"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/traffic-stats/overview.js:120
-msgid "Flow offloading is enabled. Some traffic may bypass accounting, so usage may be incomplete."
-msgstr ""
-
 #: htdocs/luci-static/resources/view/traffic-stats/settings.js:41
 msgid "General settings"
 msgstr ""
@@ -424,10 +420,6 @@ msgstr ""
 msgid "Select multiple devices or enter names, e.g. br-lan. Use device names, not logical interfaces."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/traffic-stats/settings.js:72
-msgid "Select multiple devices or enter names, e.g. eth0, pppoe-wan. Must differ from LAN devices."
-msgstr ""
-
 #: htdocs/luci-static/resources/view/traffic-stats/settings.js:112
 msgid "Select proxy containers"
 msgstr ""
@@ -611,4 +603,60 @@ msgid "Device addresses may still be undiscovered or their ownership unclear."
 msgstr ""
 
 msgid "Once identified, new traffic goes to the device; earlier usage stays here."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/history.js:238 htdocs/luci-static/resources/view/traffic-stats/overview.js:92 htdocs/luci-static/resources/view/traffic-stats/overview.js:346
+msgid "Router WAN"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:112
+msgid "WAN totals use interface counters. Router WAN includes proxy traffic that may also appear under LAN devices."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:294
+msgid "WAN counters unavailable for %s. Totals may be incomplete."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:296
+msgid "Flow offloading may cause some LAN device traffic to go uncounted."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:330
+msgid "WAN rates"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:331
+msgid "WAN this month"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:332
+msgid "Included in LAN usage, but not yet matched to a device."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/history.js:113
+msgid "WAN traffic"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/history.js:115
+msgid "Legacy total (before v1.2)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/history.js:125
+msgid "%s (Router WAN, including proxies)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/settings.js:72
+msgid "WAN totals add up the selected interface counters. Select one device per link, e.g. pppoe-wan or its underlying Ethernet device."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:108
+msgid "WAN and LAN totals start at the upgrade."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:109
+msgid "View totals from before the upgrade"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:303
+msgid "WAN data incomplete"
 msgstr ""

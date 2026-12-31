@@ -28,6 +28,16 @@ function metricGroup(title, items, status) {
 	].concat(items));
 }
 
+function breakdown(label) {
+	var up = E('span'), down = E('span');
+	return {
+		values: [up, down],
+		row: E('div', { 'class': 'ts-breakdown', hidden: true }, [
+			label, E('span', { 'class': 'ts-up' }, ['↑ ', up]), E('span', { 'class': 'ts-down' }, ['↓ ', down])
+		])
+	};
+}
+
 return view.extend({
 	load: function() {
 		return stats.status().catch(function(error) { return { load_error: error }; });
@@ -73,15 +83,34 @@ return view.extend({
 			document.removeEventListener('pointerdown', dismissStatus);
 		}
 		function dismissStatusKey(event) { if (event.key === 'Escape') dismissStatus(); }
+		var localDevice = null;
+		var sources = [0, 1].map(function() {
+			var router = E('button', { type: 'button', 'class': 'ts-router',
+				click: function() {
+					if (localDevice) return stats.editDeviceName(localDevice, function() { return Promise.resolve(inFlight).then(refresh); });
+				}
+			}, [E('span', {}, _('Router WAN')), E('span', { 'class': 'ts-device-edit', 'aria-hidden': 'true' })]);
+			return { lan: breakdown(E('span', {}, _('LAN devices'))), router: breakdown(router), button: router };
+		});
 		var metrics = E('div', { 'class': 'ts-metrics' }, [
 			metricGroup(_('Current rates'), [
-				metric(_('Upload rate'), placeholder(), 'up'), metric(_('Download rate'), placeholder(), 'down')
+				metric(_('Upload rate'), placeholder(), 'up'), metric(_('Download rate'), placeholder(), 'down'),
+				sources[0].lan.row, sources[0].router.row
 			], statusControl),
 			metricGroup(_('Monthly usage'), [
-				metric(_('Monthly upload'), placeholder(), 'up'), metric(_('Monthly download'), placeholder(), 'down')
+				metric(_('Upload'), placeholder(), 'up'), metric(_('Download'), placeholder(), 'down'),
+				sources[1].lan.row, sources[1].router.row
 			])
 		]);
 		var metricValues = metrics.querySelectorAll('.ts-metric strong');
+		var metricTitles = metrics.querySelectorAll('.ts-metric-group-title');
+		var upgradeNote = E('span', { hidden: true }, [
+			_('WAN and LAN totals start at the upgrade.'), ' ',
+			E('a', { href: stats.url('history') + '?scope=total' }, _('View totals from before the upgrade'))
+		]);
+		var accountingNote = E('p', { 'class': 'ts-accounting-note', hidden: true }, [
+			_('WAN totals use interface counters. Router WAN includes proxy traffic that may also appear under LAN devices.'), ' ', upgradeNote
+		]);
 		var devices = E('div', { 'class': 'ts-table-scroll' });
 		var intervals = [ 1, 3, 5, 10 ], refreshInterval = 3;
 		try {
@@ -110,7 +139,7 @@ return view.extend({
 			}, [E('span', { 'class': 'ts-refresh-label' }, seconds + 's'), E('span', { 'class': 'ts-refresh-progress', 'aria-hidden': 'true' })]);
 		});
 		var page = E('div', { 'class': 'ts-page ts-overview' }, [
-			E('div', { 'class': 'ts-overview-cards' }, [ metrics ]), notices,
+			E('div', { 'class': 'ts-overview-cards' }, [ metrics, accountingNote ]), notices,
 			E('section', { 'class': 'ts-section' }, [
 				E('div', { 'class': 'ts-toolbar' }, [
 					E('h3', {}, _('Devices')), lanFilters,
@@ -130,7 +159,7 @@ return view.extend({
 				E('span', { 'class': 'ts-unknown-info', 'aria-hidden': 'true' }, 'i'),
 				E('strong', {}, _('Unattributed traffic'))
 			]),
-			E('p', {}, _('Included in totals, but not yet matched to a device.')),
+			E('p'),
 			E('p', { 'class': 'ts-unknown-reason' }, _('Device addresses may still be undiscovered or their ownership unclear.')),
 			E('div', { 'class': 'ts-unknown-note' }, _('Once identified, new traffic goes to the device; earlier usage stays here.'))
 		]);
@@ -208,6 +237,7 @@ return view.extend({
 			var available = s.available !== false && s.table_exists === true && s.table_owned === true;
 			var live = available && s.running === true && !s.stale && s.sampling_ok === true;
 			var config = s.configuration || {}, storage = s.storage || {}, interfaces = s.interfaces || {};
+			var wan = s.wan, missing = wan && wan.missing || [];
 			var lans = Array.from(new Set(config.lan_devices || []));
 			if (Array.isArray(config.lan_devices) && selectedLan && (lans.length < 2 || lans.indexOf(selectedLan) === -1)) {
 				selectedLan = '';
@@ -255,21 +285,25 @@ return view.extend({
 				messages.push(stats.notice(_('Only part of the saved device list is shown because it exceeds the limit.'), 'warning'));
 			['lan', 'wan'].forEach(function(side) {
 				(interfaces[side] || []).forEach(function(device) {
+					if (side === 'wan' && missing.includes(device.name)) return;
 					if (!device.present || device.carrier === false)
 						messages.push(stats.notice((!device.present ? _('%s device %s is not present.') : _('%s device %s is disconnected.')).format(side.toUpperCase(), device.name), 'warning'));
 				});
 			});
+			if (missing.length)
+				messages.push(stats.notice(_('WAN counters unavailable for %s. Totals may be incomplete.').format(missing.join(', ')), 'warning'));
 			if (s.flowtables_present)
-				messages.push(stats.notice(_('Flow offloading is enabled. Some traffic may bypass accounting, so usage may be incomplete.'), 'warning'));
+				messages.push(stats.notice(_('Flow offloading may cause some LAN device traffic to go uncounted.'), 'warning'));
 			if (s.clock_valid === false)
 				messages.push(stats.notice(_('System time is not yet valid for history. Usage will be recovered when time is valid and marked as having uncertain timing.'), 'warning'));
 			if (s.quality_flags)
 				messages.push(stats.notice(_('Sample flags: %s').format(stats.quality(s.quality_flags)), 'warning'));
 			stats.replace(notices, messages);
 			var statusText = s.load_error || s.runtime_error ? _('Collection status unknown') : !s.running ? _('Collection stopped') :
-				s.stale ? _('Samples stale') : s.sampling_ok === false ? _('Sampling failed') : live ? _('Collection normal') : _('Waiting for samples');
+				s.stale ? _('Samples stale') : s.sampling_ok === false ? _('Sampling failed') : missing.length ? _('WAN data incomplete') :
+				live ? _('Collection normal') : _('Waiting for samples');
 			var statusKind = s.load_error || s.runtime_error || !s.running || s.stale ? 'warn' :
-				s.sampling_ok === false ? 'bad' : live ? 'good' : 'warn';
+				s.sampling_ok === false ? 'bad' : live && !missing.length ? 'good' : 'warn';
 			var rates = s.rates || {}, monthly = s.monthly;
 			var monthAvailable = monthly && monthly.counters && monthly.month === (s.local_date || '').slice(0, 7);
 			function monthBytes(counter) {
@@ -288,11 +322,40 @@ return view.extend({
 			if (statusTooltip.textContent !== statusText) statusTooltip.textContent = statusText;
 			statusIndicator.setAttribute('aria-label', statusText);
 			statusIndicator.style.setProperty('--ts-sample-interval', (Number.isFinite(sampleInterval) && sampleInterval > 0 ? sampleInterval : 5) + 's');
-			[rateValue(live ? (rates.total_up || {}).bytes_per_second : null),
-				rateValue(live ? (rates.total_down || {}).bytes_per_second : null), monthBytes('total_up'), monthBytes('total_down')
-			].forEach(function(value, index) { setValue(metricValues[index], value); });
-			var list = monthAvailable ? stats.deviceList(s).filter(function(device) {
-				return monthTotal('d_' + device.id) > 0n &&
+			// 旧版快照只有 total. 升级后禁止用旧口径填补暂不可用的 WAN 数据.
+			var all = stats.deviceList(s);
+			localDevice = all.find(function(device) { return device.local && device.up; }) || all.find(function(device) { return device.local; });
+			accountingNote.hidden = !wan;
+			upgradeNote.hidden = !monthAvailable || (monthly.counters.total_up == null && monthly.counters.total_down == null);
+			setValue(metricTitles[0], wan ? _('WAN rates') : _('Current rates'));
+			setValue(metricTitles[1], wan ? _('WAN this month') : _('Monthly usage'));
+			setValue(unknownTooltip.querySelector('p'), wan ? _('Included in LAN usage, but not yet matched to a device.') :
+				_('Included in totals, but not yet matched to a device.'));
+			sources.forEach(function(source, index) {
+				function reading(prefix, direction) {
+					var key = prefix + '_' + direction;
+					if (index === 0)
+						return rateValue(live ? (rates[key] || {}).bytes_per_second : null);
+					return wan && (!monthAvailable || monthly.counters[key] == null) ? placeholder() : monthBytes(key);
+				}
+				source.lan.row.hidden = !wan;
+				source.router.row.hidden = !wan || !localDevice;
+				if (!source.router.row.hidden) {
+					var router = source.button;
+					router.title = stats.displayName(localDevice);
+					setValue(router.firstChild, _('Router WAN') + (localDevice.custom_name ? ' · ' + localDevice.custom_name : ''));
+					router.setAttribute('aria-label', _('Edit device name: %s').format(router.title));
+				}
+				['up', 'down'].forEach(function(direction, column) {
+					setValue(metricValues[2 * index + column], reading(wan ? 'wan' : 'total', direction));
+					if (!wan) return;
+					setValue(source.lan.values[column], reading('lan', direction));
+					if (localDevice)
+						setValue(source.router.values[column], reading('d_' + localDevice.id, direction));
+				});
+			});
+			var list = monthAvailable ? all.filter(function(device) {
+				return (!wan || !device.local) && monthTotal('d_' + device.id) > 0n &&
 					(!selectedLan || !device.local && (device.interfaces || []).indexOf(selectedLan) !== -1);
 			}) : [];
 			function sortValue(device) {

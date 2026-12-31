@@ -3,6 +3,46 @@ from harness import BrowserTestCase, VERSION
 
 
 class OverviewTests(BrowserTestCase):
+    def test_wan_is_independent_of_lan_router_and_legacy_counters(self):
+        """概览分开显示 WAN, LAN 和本机, 缺失接口时不回退旧总量."""
+        self.open_page(touch=True, width=360)
+        page = self.page
+        self.update('''
+            statusData.wan = {available: 1, missing: []};
+            statusData.rates = Object.fromEntries(Object.entries({
+                wan_up: 1024, wan_down: 2048, lan_up: 11, lan_down: 12,
+                d_000000000004_up: 21, d_000000000004_down: 22, total_up: 990, total_down: 991
+            }).map(([k,v]) => [k, {bytes_per_second:v}]));
+            Object.assign(statusData.monthly.counters, {wan_up:'3072', wan_down:'4096',
+                lan_up:'555', lan_down:'666', d_000000000004_up:'777', unknown_down:'88'});
+            window.stats.editDeviceName = d => { window.edited = d.id; };
+        ''')
+        self.assertEqual(page.locator('.ts-metric strong').all_text_contents(),
+                         ['1.0 KiB/s', '2.0 KiB/s', '3.0 KiB', '4.0 KiB'])
+        self.assertEqual(page.locator('.ts-breakdown .ts-up > span').all_text_contents(),
+                         ['11 B/s', '21 B/s', '555 B', '777 B'])
+        self.assertEqual(page.locator('.ts-unknown td').last.text_content(), '88 B')
+        self.assertEqual(page.locator('tr[data-device="000000000004"]').count(), 0)
+        self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+        self.assertTrue(page.locator('.ts-accounting-note a[href$="?scope=total"]').is_visible())
+        self.assertGreaterEqual(page.locator('.ts-router').first.bounding_box()['height'], 44)
+        page.locator('.ts-router').first.click()
+        self.assertEqual(page.evaluate('edited'), '000000000004')
+        self.update('''
+            statusData.wan = {available: 0, missing: ['wwan0']};
+            statusData.interfaces = {wan:[{name:'wwan0', present:false}]};
+            delete statusData.monthly.counters.wan_up;
+            delete statusData.monthly.counters.total_up;
+            delete statusData.monthly.counters.total_down;
+            delete statusData.rates.wan_up;
+            delete statusData.rates.wan_down;
+        ''')
+        self.assertEqual(page.locator('.ts-metric strong').all_text_contents(), ['--', '--', '--', '4.0 KiB'])
+        self.assertEqual(page.locator('.ts-page').inner_text().count('wwan0'), 1)
+        self.assertTrue(page.locator('.ts-accounting-note a').is_hidden())
+        self.assertEqual(page.locator('.ts-inline-state').get_attribute('aria-label'), 'WAN data incomplete')
+        self.assertEqual(page.locator('.ts-breakdown .ts-up > span').first.text_content(), '11 B/s')
+
     def test_filtering_keeps_totals_and_places_empty_message_below_table(self):
         page = self.page
         self.assertEqual(page.locator('.ts-lan-filters button').all_text_contents(), ['All', 'br-lan', 'br-lan2', 'iot'])

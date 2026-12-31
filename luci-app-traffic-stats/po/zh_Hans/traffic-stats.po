@@ -186,10 +186,6 @@ msgstr "请输入单个 IPv4 或 IPv6 地址, 不含网段或接口后缀."
 msgid "Example: My laptop"
 msgstr "例如: 我的笔记本"
 
-#: htdocs/luci-static/resources/view/traffic-stats/overview.js:120
-msgid "Flow offloading is enabled. Some traffic may bypass accounting, so usage may be incomplete."
-msgstr "检测到流量卸载规则. 部分流量可能绕过计数, 当前用量可能不完整."
-
 #: htdocs/luci-static/resources/view/traffic-stats/settings.js:41
 msgid "General settings"
 msgstr "一般设置"
@@ -426,10 +422,6 @@ msgstr "可多选, 地址自动更新, 不含 host 模式. 仅统计客户端侧
 msgid "Select multiple devices or enter names, e.g. br-lan. Use device names, not logical interfaces."
 msgstr "支持多选或自定义, 如 br-lan. 请填设备名, 非逻辑接口名."
 
-#: htdocs/luci-static/resources/view/traffic-stats/settings.js:72
-msgid "Select multiple devices or enter names, e.g. eth0, pppoe-wan. Must differ from LAN devices."
-msgstr "支持多选或自定义, 如 eth0, pppoe-wan. 不能与 LAN 重复."
-
 #: htdocs/luci-static/resources/view/traffic-stats/settings.js:112
 msgid "Select proxy containers"
 msgstr "请选择代理容器"
@@ -598,7 +590,7 @@ msgid "All"
 msgstr "全部"
 
 msgid "LAN devices"
-msgstr "LAN 网络设备"
+msgstr "LAN 设备"
 
 msgid "No device usage on this network this month"
 msgstr "此网络本月暂无设备流量"
@@ -614,3 +606,59 @@ msgstr "通常是设备地址尚未发现, 或地址归属不明确."
 
 msgid "Once identified, new traffic goes to the device; earlier usage stays here."
 msgstr "识别后, 新流量归入设备; 此前用量仍保留在这里."
+
+#: htdocs/luci-static/resources/view/traffic-stats/history.js:238 htdocs/luci-static/resources/view/traffic-stats/overview.js:92 htdocs/luci-static/resources/view/traffic-stats/overview.js:346
+msgid "Router WAN"
+msgstr "本机 WAN"
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:112
+msgid "WAN totals use interface counters. Router WAN includes proxy traffic that may also appear under LAN devices."
+msgstr "WAN 总量取自接口计数. 本机 WAN 收发包含代理流量, 可能与 LAN 设备流量重叠, 请勿相加."
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:294
+msgid "WAN counters unavailable for %s. Totals may be incomplete."
+msgstr "无法读取 %s 的 WAN 计数, 总量可能不完整."
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:296
+msgid "Flow offloading may cause some LAN device traffic to go uncounted."
+msgstr "检测到流量卸载规则, LAN 设备流量可能漏计."
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:330
+msgid "WAN rates"
+msgstr "WAN 实时速率"
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:331
+msgid "WAN this month"
+msgstr "WAN 本月用量"
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:332
+msgid "Included in LAN usage, but not yet matched to a device."
+msgstr "已计入 LAN 用量, 暂时无法归属到具体设备."
+
+#: htdocs/luci-static/resources/view/traffic-stats/history.js:113
+msgid "WAN traffic"
+msgstr "WAN 总流量"
+
+#: htdocs/luci-static/resources/view/traffic-stats/history.js:115
+msgid "Legacy total (before v1.2)"
+msgstr "旧版总量 (v1.2 之前)"
+
+#: htdocs/luci-static/resources/view/traffic-stats/history.js:125
+msgid "%s (Router WAN, including proxies)"
+msgstr "%s (本机 WAN, 含代理)"
+
+#: htdocs/luci-static/resources/view/traffic-stats/settings.js:72
+msgid "WAN totals add up the selected interface counters. Select one device per link, e.g. pppoe-wan or its underlying Ethernet device."
+msgstr "WAN 总量为所选接口的收发量之和. 每条线路只选一个设备, 如 pppoe-wan 和底层网口二选一."
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:108
+msgid "WAN and LAN totals start at the upgrade."
+msgstr "本月 WAN 和 LAN 总量从升级时开始统计."
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:109
+msgid "View totals from before the upgrade"
+msgstr "查看升级前的总量"
+
+#: htdocs/luci-static/resources/view/traffic-stats/overview.js:303
+msgid "WAN data incomplete"
+msgstr "WAN 数据不完整"

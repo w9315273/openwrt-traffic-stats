@@ -2,7 +2,7 @@ use crate::names::{valid_mac, Rule};
 use anyhow::{ensure, Result};
 use indexmap::IndexMap;
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     fs::File,
     io::{self, BufRead, BufReader, Read},
     net::IpAddr,
@@ -36,6 +36,8 @@ pub struct Binding {
 pub struct Inventory {
     pub devices: IndexMap<String, Device>,
     pub bindings: IndexMap<(String, IpAddr), Binding>,
+    // LAN 前缀和所有接口的本机地址用于识别重定向之前的通信对象.
+    pub networks: BTreeSet<(IpAddr, u8)>,
 }
 
 pub fn normalize_mac(mac: &str) -> Option<(String, String)> {
@@ -255,6 +257,7 @@ impl Inventory {
                     }
                 }
             }
+            inventory.networks = crate::netlink::networks(lans)?;
         }
         Ok((inventory, available))
     }
@@ -270,7 +273,10 @@ impl Inventory {
                 .entry((rule.mac.as_str(), rule.ip.as_str()))
                 .or_insert(i);
         }
-        let mut result = Self::default();
+        let mut result = Self {
+            networks: self.networks,
+            ..Self::default()
+        };
         let mut by_device = HashMap::<String, Vec<_>>::new();
         for (key, binding) in self.bindings {
             match binding.device_id.clone() {

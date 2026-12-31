@@ -7,11 +7,11 @@ use crate::{
     discovery::{normalize_mac, Device, Inventory},
     names::Rule,
     nft::{device_counter, valid_counter},
-    runtime,
+    runtime, wan,
 };
 use anyhow::{ensure, Context, Result};
 use chrono::{Datelike, Months};
-pub use history::{devices, query};
+pub use history::{history_index, query};
 use indexmap::IndexMap;
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde_json::{json, Value};
@@ -99,6 +99,7 @@ pub struct Store {
     owners: HashMap<String, String>,
     labels: HashMap<String, String>,
     month_cache: Option<(String, HashMap<String, u128>)>,
+    retired_links: Vec<String>,
 }
 
 impl Store {
@@ -114,6 +115,7 @@ impl Store {
             owners: HashMap::new(),
             labels: HashMap::new(),
             month_cache: None,
+            retired_links: Vec::new(),
         })
     }
 
@@ -158,6 +160,19 @@ impl Store {
             result.insert(cp.counter.clone(), cp);
         }
         Ok(result)
+    }
+
+    pub fn resume(&mut self, wans: &[String]) -> Result<IndexMap<String, Checkpoint>> {
+        let mut previous = self.checkpoints()?;
+        // 主动取消选择与临时掉线不同. 重新选中时不补记未监测期间的流量.
+        previous.retain(|name, _| {
+            if wan::checkpoint(name).is_some_and(|(dev, _)| !wans.iter().any(|v| v == dev)) {
+                self.retired_links.push(name.clone());
+                return false;
+            }
+            true
+        });
+        Ok(previous)
     }
 
     pub fn month_usage(&mut self, day: &str) -> Result<Value> {
@@ -253,7 +268,9 @@ impl Store {
             )?;
             for (name, cp) in &batch.checkpoints {
                 ensure!(
-                    *name == cp.counter && valid_counter(name) && cp.mono_ms >= 0,
+                    *name == cp.counter
+                        && (valid_counter(name) || wan::checkpoint(name).is_some())
+                        && cp.mono_ms >= 0,
                     "Invalid checkpoint"
                 );
                 for (s, n) in [
@@ -313,20 +330,24 @@ impl Store {
                 }
                 let mut counter = row.counter.clone();
                 let mut ms = row.coverage_ms;
-                if let Some((id, dir)) = device_counter(&row.counter) {
+                let mut shared = false;
+                if let Some((_, total)) = wan::checkpoint(&row.counter) {
+                    counter = total.to_owned();
+                    shared = true;
+                } else if let Some((id, dir)) = device_counter(&row.counter) {
                     if let Some(owner) = self.owners.get(id) {
                         counter = format!("d_{owner}_{dir}");
                     }
-                    if !self.owners.is_empty()
-                        && (counter != row.counter || self.labels.contains_key(id))
-                    {
-                        // 归并到 UUID 的旧 MAC 尾流量可能和新计数器时间重叠, 时长只累计一次.
-                        let prev = coverage
-                            .entry((counter.clone(), row.bucket_start, &row.day, &row.timezone))
-                            .or_insert(0);
-                        ms = (ms - *prev).max(0);
-                        *prev = (*prev).max(row.coverage_ms);
-                    }
+                    shared = !self.owners.is_empty()
+                        && (counter != row.counter || self.labels.contains_key(id));
+                }
+                if shared {
+                    // 多 WAN 或归并到同一 UUID 的计数器可覆盖同一时段, 字节相加, 时长只计一次.
+                    let prev = coverage
+                        .entry((counter.clone(), row.bucket_start, &row.day, &row.timezone))
+                        .or_insert(0);
+                    ms = (ms - *prev).max(0);
+                    *prev = (*prev).max(row.coverage_ms);
                 }
                 detail.execute(params![
                     counter,
@@ -392,6 +413,9 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for name in &self.retired_links {
+            tx.execute("DELETE FROM main.checkpoints WHERE counter=?", [name])?;
+        }
         tx.execute_batch(&format!("
             INSERT INTO main.usage_daily SELECT * FROM pending.usage_daily WHERE 1 {DAILY};
             INSERT INTO main.usage_30min SELECT * FROM pending.usage_30min WHERE 1 {DETAIL}{COVERAGE};
@@ -442,6 +466,7 @@ impl Store {
         self.last_commit_ms = now;
         self.month_cache = None;
         self.local_id = None;
+        self.retired_links.clear();
         Ok(())
     }
 }

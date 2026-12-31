@@ -3,6 +3,40 @@ from harness import BrowserTestCase, RESOURCES
 
 
 class RuleDeviceTests(BrowserTestCase):
+    def test_history_selects_one_accounting_scope_at_a_time(self):
+        """历史默认查询 WAN, 旧版总量单独保留, 设备明细不混入汇总行."""
+        page = self.page
+        page.evaluate('''source => {
+            statusData.history_totals = ['wan','lan','total'];
+            const counters = {wan_up:'40', wan_down:'80', lan_up:'30', lan_down:'60',
+                total_up:'1', total_down:'2', d_000000000001_up:'20', d_000000000004_down:'50',
+                unknown_up:'10'};
+            window.rpcHandlers = {history: ({counter}) => {
+                const rows = Object.entries(counters).filter(([key]) => !counter || key === counter)
+                    .map(([key, bytes]) => ({counter:key, bytes, day:statusData.local_date,
+                        timezone:'UTC0', bucket_start:0, coverage_ms:1800000, flags:0}));
+                return {ok:true, data:{rows, slots:[]}};
+            }};
+            window.openHistory = scope => {
+                history.replaceState(null, '', '?scope=' + scope);
+                document.querySelector('main').replaceChildren(new Function(source)().render(statusData));
+            };
+            openHistory('');
+        }''', (RESOURCES / 'view/traffic-stats/history.js').read_text())
+        select = page.get_by_label('Select device')
+        self.assertEqual(select.input_value(), 'wan')
+        self.assertIn('Legacy', select.locator('option[value="total"]').text_content())
+        table = page.locator('.ts-history-devices tr[data-device]')
+        self.assertEqual(table.count(), 3)
+        self.assertEqual(table.last.get_attribute('data-device'), 'd_000000000004')
+        for key, amount in [('wan', '120 B'), ('lan', '90 B'), ('total', '3 B'), ('unknown', '10 B')]:
+            select.select_option(key)
+            page.wait_for_function("value => document.querySelector('.ts-history-metrics strong').textContent === value", arg=amount)
+        page.evaluate("openHistory('total')")
+        self.assertEqual(select.input_value(), 'total')
+        page.evaluate("statusData.history_totals = ['wan','lan']; openHistory('total')")
+        self.assertEqual(select.input_value(), 'wan')
+
     def test_overview_editor_and_history_use_the_same_rule_id(self):
         page = self.page
         identity = '567f8477bb484fb7b8b0abda3fd83eec'
