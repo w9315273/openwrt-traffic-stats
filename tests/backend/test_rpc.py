@@ -131,6 +131,7 @@ class RpcTests(RpcFixture):
         self.assertTrue(data['stale'])
         self.assertEqual(data['reason'], 'runtime_missing')
         self.assertNotIn('total_up', data)
+        self.assertEqual(data['history_totals'], ['wan', 'lan'])
         self.assertEqual(data['configuration']['database'], str(self.database))
         self.assertEqual(data['interfaces']['lan'][0]['name'], 'lan-test')
         self.assertFalse(data['interfaces']['lan'][0]['present'])
@@ -211,6 +212,24 @@ class RpcTests(RpcFixture):
                 self.assertEqual(data['rows'][0]['flags'], 16)
                 self.assertEqual(data['events_scope'], 'latest')
                 self.assertEqual(data['events'][0]['kind'], 'generation_changed')
+
+    def test_history_keeps_interface_device_and_legacy_scopes_separate(self):
+        """采集停用时区分 WAN, LAN, 旧版总量和本机, 不公开接口检查点查询."""
+        self.create_history()
+        self.assertEqual(self.call('status')['data']['history_totals'], ['total', 'wan', 'lan'])
+        with sqlite3.connect(self.database) as db:
+            db.execute("INSERT INTO metadata VALUES('local_device_id',?)", (int('020000000002', 16),))
+            db.executemany("INSERT INTO usage_daily VALUES(?,'2026-11-05','KST-9',?,1,0)",
+                           [('wan_up', 800), ('lan_up', 300)])
+        status = self.call('status')['data']
+        self.assertEqual(status['history_totals'], ['wan', 'lan', 'total'])
+        self.assertTrue(status['known_devices'][0]['local'])
+        query = {'from': '2026-11-05', 'to': '2026-11-05', 'resolution': 'day'}
+        for key, amount in [('wan_up', '800'), ('lan_up', '300'), ('total_up', '12345')]:
+            result = self.call('history', dict(query, counter=key))
+            self.assertEqual(result['data']['rows'][0]['bytes'], amount)
+        private = self.call('history', dict(query, counter='wan_up:eth0'))
+        self.assertEqual(private['error'], 'invalid_request')
 
     def test_history_can_skip_reading_events(self):
         """LuCI 跳过事件表, 其余字段与默认历史响应一致."""
@@ -334,6 +353,9 @@ class NativeRpcTests(RpcFixture):
             for method, raw in payloads:
                 with self.subTest(method=method, request=raw):
                     expected = reference.call(method, io.BytesIO(raw.encode()), paths)
+                    if method == 'status' and expected['ok']:
+                        # 这份旧库只有 total_up, 新增的历史选择应默认指向旧总量.
+                        expected['data']['history_totals'] = ['total', 'wan', 'lan']
                     self.assertEqual(self.call(method, raw=raw), expected)
 
     def test_storage_switch_uses_only_the_new_database(self):

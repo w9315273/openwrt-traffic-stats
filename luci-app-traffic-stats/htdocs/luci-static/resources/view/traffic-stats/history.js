@@ -52,15 +52,17 @@ return view.extend({
 		var daily = {}, detail = [], deviceData = null, deviceDay = '', lastMonthLabel = '', chartSize = '';
 		var devices = stats.deviceList(status), byId = {};
 		devices.forEach(function(item) { byId['d_' + item.id] = item; });
-		var selection = new URLSearchParams(window.location.search).get('device');
-		var target = stats.validDeviceId(selection) ? 'd_' + selection : 'total';
-		if (target !== 'total' && !byId[target]) {
+		var params = new URLSearchParams(window.location.search);
+		var selection = params.get('device'), scope = params.get('scope');
+		var totals = status.history_totals || ['total'];
+		var target = stats.validDeviceId(selection) ? 'd_' + selection : totals.includes(scope) ? scope : totals[0];
+		if (target.startsWith('d_') && !byId[target]) {
 			var missing = { id: selection };
 			devices.push(missing); byId[target] = missing;
 		}
 		var deviceSelect = E('select', { 'class': 'ts-history-device-select', 'aria-label': _('Select device'),
 			change: function() { selectDevice(deviceSelect.value); } },
-			['total'].concat(devices.filter(function(device) { return device.local; }).map(function(device) { return 'd_' + device.id; }),
+			totals.concat(devices.filter(function(device) { return device.local; }).map(function(device) { return 'd_' + device.id; }),
 				['unknown'], devices.filter(function(device) { return !device.local; }).map(function(device) { return 'd_' + device.id; })).map(function(key) {
 				return E('option', { value: key, 'class': usesAddressName(key) ? 'ts-monospace' : '' }, [deviceOptionName(key)]);
 			}));
@@ -108,14 +110,20 @@ return view.extend({
 			E('section', { 'class': 'ts-section ts-history-devices' }, [table])
 		]);
 		function deviceName(key) {
-			return key === 'total' ? _('All devices') : key === 'unknown' ? _('Unattributed traffic') :
-				stats.displayName(byId[key] || { id: key.slice(2) });
+			if (key === 'wan') return _('WAN traffic');
+			if (key === 'lan') return _('LAN devices');
+			if (key === 'total') return status.history_totals ? _('Legacy total (before v1.2)') : _('All devices');
+			if (key === 'unknown') return _('Unattributed traffic');
+			return stats.displayName(byId[key] || { id: key.slice(2) });
 		}
 		function isLocal(key) { return !!(byId[key] && byId[key].local); }
 		function usesAddressName(key) {
-			return key !== 'total' && key !== 'unknown' && (!byId[key] || !byId[key].custom_name && !byId[key].hostname);
+			return key.startsWith('d_') && (!byId[key] || !byId[key].custom_name && !byId[key].hostname);
 		}
-		function deviceOptionName(key) { return isLocal(key) ? _('%s (Local)').format(deviceName(key)) : deviceName(key); }
+		function deviceOptionName(key) {
+			if (!isLocal(key)) return deviceName(key);
+			return (status.history_totals ? _('%s (Router WAN, including proxies)') : _('%s (Local)')).format(deviceName(key));
+		}
 		function addDeviceOption(key) {
 			if (!Array.from(deviceSelect.options).some(function(option) { return option.value === key; }))
 				deviceSelect.appendChild(E('option', { value: key, 'class': usesAddressName(key) ? 'ts-monospace' : '' }, [deviceOptionName(key)]));
@@ -174,7 +182,8 @@ return view.extend({
 				if (sequence !== monthSequence) return;
 				daily = sumRows(results); renderCalendar();
 				var up = 0n, down = 0n; Object.keys(daily).forEach(function(day) { up += daily[day].up; down += daily[day].down; });
-				[up, down, up + down].forEach(function(value, index) { metricValues[index].textContent = stats.bytes(value); });
+				var empty = status.history_totals && totals.includes(key) && !Object.keys(daily).length;
+				[up, down, up + down].forEach(function(value, index) { metricValues[index].textContent = empty ? '—' : stats.bytes(value); });
 				lastMonthLabel = _('%s · %s').format(month, deviceName(key));
 				if (results.some(function(result) { return result.truncated; })) stats.replace(message, stats.notice(_('The query limit was exceeded. Monthly totals include only the returned records.'), 'warning'));
 			}).catch(function(error) {
@@ -218,6 +227,7 @@ return view.extend({
 			var rows = Object.keys(grouped).map(function(key) { return grouped[key]; }).filter(function(row) {
 				return !isLocal(row.key) || row.up > 0n || row.down > 0n;
 			}).sort(function(a, b) {
+				if (status.history_totals && isLocal(a.key) !== isLocal(b.key)) return isLocal(a.key) ? 1 : -1;
 				return a.down > b.down ? -1 : a.down < b.down ? 1 : a.key.localeCompare(b.key);
 			});
 			rows.forEach(function(row) { addDeviceOption(row.key); });
@@ -225,7 +235,7 @@ return view.extend({
 			stats.replace(table, E('table', { 'class': 'ts-table' }, [
 				E('thead', {}, [E('tr', {}, [_('Device'), _('Upload'), _('Download'), _('Total')].map(function(label) { return E('th', {}, [label]); }))]),
 				E('tbody', {}, rows.map(function(row) {
-					var name = isLocal(row.key) ? [E('span', { 'class': 'ts-local-badge' }, [_('Local')])] : [];
+					var name = isLocal(row.key) ? [E('span', { 'class': 'ts-local-badge' }, [status.history_totals ? _('Router WAN') : _('Local')])] : [];
 					name.push(button(E('span', { 'class': usesAddressName(row.key) ? 'ts-monospace' : '' }, [deviceName(row.key)]), function() { selectDevice(row.key); }, 'ts-history-device-link'));
 					return E('tr', { 'class': row.key === target ? 'is-selected' : '', 'data-device': row.key }, [E('td', {}, name)].concat(
 						[row.up, row.down, row.up + row.down].map(function(value) { return E('td', { 'class': 'ts-numeric' }, [stats.bytes(value)]); })));

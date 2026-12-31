@@ -121,26 +121,49 @@ pub fn query(
     Ok(data)
 }
 
-pub fn devices(path: &Path) -> Result<(Vec<Value>, bool)> {
+#[derive(Default)]
+pub struct HistoryIndex {
+    pub devices: Vec<Value>,
+    pub truncated: bool,
+    pub legacy: bool,
+    pub current: bool,
+}
+
+pub fn history_index(path: &Path) -> Result<HistoryIndex> {
     let (db, version) = readonly(path)?;
+    // 采集停用时也能选择旧口径. 仅按主键前缀探测, 不在概览轮询时扫描历史明细.
+    let mut index = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM usage_daily WHERE counter IN ('total_up','total_down')),
+                EXISTS(SELECT 1 FROM usage_daily WHERE counter IN ('wan_up','wan_down','lan_up','lan_down'))",
+        [],
+        |row| Ok(HistoryIndex { legacy: row.get(0)?, current: row.get(1)?, ..Default::default() }),
+    )?;
+    let local = metadata(&db, "local_device_id")?.map(|id| format!("{id:012x}"));
     let label = if version >= 4 { "label" } else { "''" };
     let mut stmt = db.prepare(&format!(
         "SELECT id,mac,hostname,last_seen_ms,{label} FROM devices
                             ORDER BY last_seen_ms DESC,id LIMIT 1001"
     ))?;
     let mut rows = stmt.query([])?;
-    let mut devices = vec![];
     while let Some(row) = rows.next()? {
-        if devices.len() == 1000 {
-            return Ok((devices, true));
+        if index.devices.len() == 1000 {
+            index.truncated = true;
+            break;
         }
-        let mut device = json!({"id":text(row.get(0)?,33)?,"mac":text(row.get(1)?,18)?,
+        let mac = text(row.get(1)?, 18)?;
+        let mut device = json!({"id":text(row.get(0)?,33)?,"mac":mac,
             "hostname":text(row.get(2)?,256)?,"last_seen_ms":row.get::<_,i64>(3)?});
+        if local
+            .as_ref()
+            .is_some_and(|id| mac.replace(':', "").eq_ignore_ascii_case(id))
+        {
+            device["local"] = json!(true);
+        }
         let label = text(row.get(4)?, 513)?;
         if !label.is_empty() {
             device["label"] = json!(label);
         }
-        devices.push(device);
+        index.devices.push(device);
     }
-    Ok((devices, false))
+    Ok(index)
 }

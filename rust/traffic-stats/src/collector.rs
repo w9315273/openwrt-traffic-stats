@@ -6,6 +6,7 @@ use crate::{
     proxy::{self, Endpoints},
     runtime::{self, mono_ms, wall_ms},
     store::{self, Store},
+    wan,
 };
 use anyhow::{ensure, Context, Result};
 use indexmap::IndexMap;
@@ -82,6 +83,7 @@ impl Discovered {
         let b = &other.inventory;
         // 主机名, 备注和租约来源的变化只影响展示. 无需为此重建内核规则.
         self.endpoints == other.endpoints
+            && a.networks == b.networks
             && a.devices.len() == b.devices.len()
             && a.devices
                 .iter()
@@ -142,10 +144,10 @@ impl Collector {
         let mut initial_local = runtime_device(&opt);
         let mut store = None;
         if let Some(path) = &opt.database {
-            let db = Store::open(path, store::retention(&opt.retention)?, &timezone)?;
+            let mut db = Store::open(path, store::retention(&opt.retention)?, &timezone)?;
             names::initialize(&path.with_file_name("devices.json"), None)?;
             initial_local = db.load_local()?.or(initial_local);
-            previous = db.checkpoints()?;
+            previous = db.resume(&opt.wan)?;
             store = Some(db);
         }
         Ok(Self {
@@ -313,6 +315,13 @@ impl Collector {
         );
         let (wall, mono) = (wall_ms(), mono_ms());
         let changed = !self.generation.is_empty() && self.generation != state.current.generation;
+        let mut status = nft::report(&state.current, flowtables, Some(&discovery.inventory));
+        if state.current.counters.contains_key(nft::LAN[0]) {
+            // 保留旧总量的历史含义, 新样本分别写入 lan_* 和 wan_*.
+            for key in ["total_up", "total_down"] {
+                state.current.counters.shift_remove(key);
+            }
+        }
         let input = SampleInput {
             previous: std::mem::take(&mut self.previous),
             current: state.current,
@@ -324,10 +333,14 @@ impl Collector {
             max_gap_ms: 120000.max(self.opt.interval as u64 * 2000),
             resumed: self.resumed,
         };
-        let calculated = build_sample(&input);
+        let calculated = (|| -> Result<_> {
+            let mut sample = build_sample(&input)?;
+            let wan = wan::collect(&input, &mut sample, &self.opt.wan)?;
+            Ok((sample, wan))
+        })();
         // 先还原旧基线. 计算或暂存失败时, 下次仍从上一次成功采样开始累计.
         self.previous = input.previous;
-        let measured = calculated.context("Calculate traffic deltas")?;
+        let (measured, wan) = calculated.context("Calculate traffic deltas")?;
         if !measured.clock_valid || measured.quality_flags & CLOCK != 0 {
             self.prune = false;
             self.stable_since = None;
@@ -354,8 +367,7 @@ impl Collector {
                 .context("Calculate monthly usage")?,
             _ => Value::Null,
         };
-        let mut status = nft::report(&input.current, flowtables, Some(&discovery.inventory));
-        let fields = json!({"rates":measured.rates,"sample_wall_ms":wall,"sample_mono_ms":mono,
+        let fields = json!({"wan":wan,"rates":measured.rates,"sample_wall_ms":wall,"sample_mono_ms":mono,
             "clock_valid":measured.clock_valid,"quality_flags":measured.quality_flags,
             "deferred_counters":measured.deferred_counters,"table_created":created,"generation_changed":changed,
             "leases_available":discovery.leases,"timestamp":wall.div_euclid(1000),"proxy_listeners":discovery.endpoints.listeners,

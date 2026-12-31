@@ -54,9 +54,17 @@ impl SampleInput {
         }
     }
 
-    // 同代总计数器提供创建新账本前的时间基线, 使首次读取前到达的流量也能入账.
+    // 新设备与 LAN 计数器共用 nft 代次. 升级时仅旧表有 total_* 基线, 不能借用 WAN 接口的采样时间.
     fn new_account(&self, next: &Checkpoint, total: &str) -> Option<Checkpoint> {
-        let base = self.previous.get(total)?;
+        let lan = if total == "total_up" {
+            "lan_up"
+        } else {
+            "lan_down"
+        };
+        let base = self
+            .previous
+            .get(lan)
+            .or_else(|| self.previous.get(total))?;
         if (next.bytes == 0 && next.packets == 0)
             || base.boot_id != next.boot_id
             || base.generation != next.generation

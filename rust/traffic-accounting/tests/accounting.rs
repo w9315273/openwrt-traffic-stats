@@ -42,6 +42,38 @@ fn advance(input: &mut SampleInput, elapsed: i64, bytes: u64, packets: u64) {
 }
 
 #[test]
+fn a_new_lan_device_uses_the_active_nft_window_and_never_wan_history() {
+    let mut data = input(0, 0);
+    advance(&mut data, 1000, 0, 0);
+    let mut baseline = data.previous["total_up"].clone();
+    baseline.counter = "lan_up".into();
+    baseline.wall_ms += 500;
+    baseline.mono_ms += 500;
+    data.previous.insert(baseline.counter.clone(), baseline);
+    let device = "d_020000000005_up";
+    data.current.counters.insert(
+        device.into(),
+        Counter {
+            name: None,
+            handle: 5,
+            bytes: 300,
+            packets: 3,
+        },
+    );
+    let s = build_sample(&data).unwrap();
+    assert_eq!(s.rates[device].bytes_per_second, Some(600.0));
+    let row = s.batch.rows.iter().find(|r| r.counter == device).unwrap();
+    assert_eq!((row.bytes, row.flags), (300, UNCERTAIN));
+    let mut only_wan = data.previous.swap_remove("lan_up").unwrap();
+    data.previous.clear();
+    only_wan.counter = "wan_up:eth0".into();
+    data.previous.insert(only_wan.counter.clone(), only_wan);
+    let s = build_sample(&data).unwrap();
+    assert_eq!(s.rates[device].bytes_per_second, None);
+    assert!(s.batch.rows.is_empty());
+}
+
+#[test]
 fn full_width_counters_split_across_midnight_by_cumulative_floor() {
     let mut data = input(1 << 63, 1 << 63);
     // 按运行环境的本地午夜跨日, 不修改其他并行测试共享的 TZ.

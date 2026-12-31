@@ -92,6 +92,53 @@ fn checkpoint_and_usage_advance_together() {
 }
 
 #[test]
+fn wan_totals_merge_once_per_interval_and_forget_only_deselected_links() {
+    let tmp = Scratch::new();
+    let mut db = tmp.open(0);
+    let mut data = batch("wan_up:eth0", 1, 111, 5000);
+    for (key, n) in [
+        ("wan_up:pppoe-wan", 222),
+        ("lan_up", 444),
+        ("total_up", 555),
+    ] {
+        let other = batch(key, 1, n, 5000);
+        data.checkpoints.extend(other.checkpoints);
+        data.rows.extend(other.rows);
+    }
+    let inv = Inventory::default();
+    db.stage(&data, &inv).unwrap();
+    db.stage(&data, &inv).unwrap();
+    let pending = db.month_usage("2026-11-05").unwrap();
+    assert_eq!(
+        pending["counters"],
+        json!({"wan_up":"333", "lan_up":"444", "total_up":"555"})
+    );
+    db.flush(data.sample_wall_ms, false).unwrap();
+    let detail = rows(&tmp.file());
+    assert_eq!(detail.len(), 3);
+    let wan = detail.iter().find(|r| r["counter"] == "wan_up").unwrap();
+    assert_eq!(wan["bytes"], "333");
+    assert_eq!(wan["coverage_ms"], 5000);
+    drop(db);
+    let mut db = tmp.open(0);
+    let cp = db.resume(&["eth0".into()]).unwrap();
+    assert!(cp.contains_key("wan_up:eth0"));
+    assert!(!cp.contains_key("wan_up:pppoe-wan"));
+    assert!(db.checkpoints().unwrap().contains_key("wan_up:pppoe-wan"));
+    let mut next = batch("wan_up:eth0", 2, 1, 5000);
+    next.checkpoints["wan_up:eth0"].bytes = 112;
+    db.stage(&next, &inv).unwrap();
+    db.flush(data.sample_wall_ms + 1, false).unwrap();
+    let saved = tmp.open(0).checkpoints().unwrap();
+    assert!(!saved.contains_key("wan_up:pppoe-wan"));
+    assert_eq!(saved["wan_up:eth0"].bytes, 112);
+    assert_eq!(
+        db.month_usage("2026-11-05").unwrap()["counters"]["wan_up"],
+        "334"
+    );
+}
+
+#[test]
 fn failed_flush_preserves_the_entire_pending_transaction() {
     let tmp = Scratch::new();
     let mut db = tmp.open(0);

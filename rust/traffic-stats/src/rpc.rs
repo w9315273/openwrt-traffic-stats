@@ -71,20 +71,25 @@ fn status(config: &Config, snapshot: &Path) -> Value {
     let interfaces = |names: &[String]| names.iter().map(|s| interface(s)).collect::<Vec<_>>();
     data["interfaces"] =
         json!({"lan":interfaces(&config.lan_devices),"wan":interfaces(&config.wan_devices)});
-    let (mut known, truncated) = if config.database.is_file() {
-        store::devices(&config.database).unwrap_or_else(|_| {
+    let mut index = if config.database.is_file() {
+        store::history_index(&config.database).unwrap_or_else(|_| {
             data["history_error"] = json!("Saved device metadata could not be read.");
-            (vec![], false)
+            Default::default()
         })
     } else {
-        (vec![], false)
+        Default::default()
     };
     if let Some(devices) = data.get_mut("devices").and_then(Value::as_array_mut) {
         names::apply(devices, &config.rules);
     }
-    names::apply(&mut known, &config.rules);
-    data["known_devices"] = Value::Array(known);
-    data["known_devices_truncated"] = json!(truncated);
+    names::apply(&mut index.devices, &config.rules);
+    data["known_devices"] = Value::Array(index.devices);
+    data["known_devices_truncated"] = json!(index.truncated);
+    data["history_totals"] = match (index.legacy, index.current) {
+        (true, false) => json!(["total", "wan", "lan"]),
+        (true, true) => json!(["wan", "lan", "total"]),
+        (false, _) => json!(["wan", "lan"]),
+    };
     data["invalid_name_rules"] = json!(config.invalid_rules);
     success(data)
 }

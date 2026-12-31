@@ -151,6 +151,39 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_upgrade_never_merges_legacy_totals_into_wan_or_lan(self):
+        """沿用旧设备检查点, 新旧口径分别入账, 缺失 WAN 不影响 LAN."""
+        args = ('sync', '--lan', 'lan', '--wan', 'wan-missing-12', '--leases', '/dev/null',
+                '--neighbors', self.neighbors, '--lock', self.root / 'lock', '--database', self.database)
+        self.neighbors.write_text('192.0.2.2 dev lan lladdr 02:00:00:00:00:02 REACHABLE\n')
+        self.cli(*args)
+        self.set_upload(1100)
+        self.cli(*args)
+        self.assertEqual(self.durable_usage(), 100)
+        for upload in (0, 70, 70):
+            doc = ruleset(1100 + upload)
+            items = doc['nftables']
+            for n, name in enumerate(('input', 'output', 'lan_upload', 'lan_download'), 30):
+                chain = dict(family='inet', table='traffic_stats', name=name, handle=n)
+                if name in ('input', 'output'):
+                    chain.update(type='filter', hook=name, prio=10, policy='accept')
+                items.append({'chain': chain})
+            for n, (name, value) in enumerate((('lan_up', upload), ('lan_down', 0)), 40):
+                items.append({'counter': dict(family='inet', table='traffic_stats', name=name,
+                                               handle=n, bytes=value, packets=value // 10)})
+            self.replace_snapshot(doc)
+            status = self.cli(*args)
+            self.assertNotIn('total_up', status)
+            self.assertNotIn('total_up', status['rates'])
+            self.assertEqual(status['wan']['missing'], ['wan-missing-12'])
+            self.assertEqual(self.durable_usage('lan_up'), upload)
+            self.assertEqual(self.durable_usage(DEVICE_UP), 100 + upload)
+            self.assertEqual(self.durable_usage(), 100)
+        self.assertNotIn('wan_up', status['monthly']['counters'])
+        self.assertEqual(status['monthly']['counters']['lan_up'], '70')
+        self.assertEqual(status['monthly']['counters']['total_up'], '100')
+        self.assertIn('flush chain inet traffic_stats lan_upload', self.plans.read_text())
+
     def test_sync_migrates_and_loads_rules_from_configured_storage(self):
         directory = self.root / 'external'
         (self.root / 'devices.json').write_text(json.dumps([dict(name='Container', ip='172.18.1.2')]))

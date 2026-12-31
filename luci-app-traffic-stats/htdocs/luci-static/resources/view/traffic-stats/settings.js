@@ -69,7 +69,7 @@ return view.extend({
 		var lan = deviceOption('lan_devices', 'lan_device', _("LAN network devices"),
 			_("Select multiple devices or enter names, e.g. br-lan. Use device names, not logical interfaces."), 'br-lan');
 		var wan = deviceOption('wan_devices', 'wan_device', _("WAN network devices"),
-			_("Select multiple devices or enter names, e.g. eth0, pppoe-wan. Must differ from LAN devices."), '');
+			_("WAN totals add up the selected interface counters. Select one device per link, e.g. pppoe-wan or its underlying Ethernet device."), '');
 		function interfaceValidation(other) {
 			return function(sectionId, value) {
 				var selected = deviceValues(this.formvalue(sectionId));
